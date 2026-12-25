@@ -2,11 +2,12 @@ extends Area2D
 class_name DialogueNpc
 
 const PIXEL := preload("res://scripts/utils/PixelArtFactory.gd")
+const VILLAGER := preload("res://scripts/components/VillagerBody.gd")
 const ASSET_LOADER := preload("res://scripts/utils/RuntimeAssetLoader.gd")
 
 var npc_id := ""
 var npc_name := "NPC"
-var role := "倖存者"
+var role := "村民"
 var color := Color8(110, 126, 116)
 var sprite_asset_id := ""
 var portrait_asset_id := ""
@@ -25,7 +26,7 @@ var _dialogue_signature := ""
 func setup(data: Dictionary) -> void:
 	npc_id = String(data.get("id", ""))
 	npc_name = String(data.get("name", npc_id))
-	role = String(data.get("role", "倖存者"))
+	role = String(data.get("role", "村民"))
 	color = Color.from_string(String(data.get("color", "#6f7e74")), Color8(110, 126, 116))
 	sprite_asset_id = String(data.get("sprite_asset_id", "npc_%s" % npc_id))
 	portrait_asset_id = String(data.get("portrait_asset_id", sprite_asset_id))
@@ -51,7 +52,12 @@ func _process(delta: float) -> void:
 	_update_player_near_from_distance()
 	_phase += delta * (5.2 if _player_near else 2.2)
 	_talk_timer = max(0.0, _talk_timer - delta)
-	if _sprite != null:
+	if _sprite is VILLAGER:
+		_sprite.talking = _dialogue_active
+		var player := get_tree().get_first_node_in_group("player") as Node2D
+		var greeting := _player_near and player != null
+		_sprite.look = _sprite.look.slerp((player.global_position - global_position).normalized(), minf(1.0, delta * 6.0)) if greeting else _sprite.look.slerp(Vector2(0.37, 0.93), minf(1.0, delta * 2.0))
+	elif _sprite != null:
 		_sprite.position.y = _base_sprite_y
 		_sprite.rotation = sin(_phase * 0.55) * (0.012 if _talk_timer <= 0.0 else 0.032)
 		_sprite.modulate = Color(1.08, 1.08, 1.08) if _talk_timer > 0.0 else Color.WHITE
@@ -81,7 +87,7 @@ func reset_dialogue_state() -> void:
 func _talk() -> void:
 	var npc: Dictionary = DataRegistry.get_npc(npc_id)
 	if npc.is_empty():
-		GameState.notify("未知的 NPC：%s" % npc_id)
+		GameState.notify("找不到人：%s" % npc_id)
 		return
 
 	AudioManager.play_sfx("interact")
@@ -105,7 +111,7 @@ func _talk() -> void:
 		_dialogue_page = 0
 	var second_line: String = String(npc.get("repeat_line", first_line))
 	if not story_line.is_empty():
-		second_line = "%s\n詳細紀錄可按 [K] 回看；委託與交付目標在 [J]。" % GameState.get_journey_hint()
+		second_line = "%s\n想起來的事都在手記 [K]，差事在井約 [J]。" % GameState.get_journey_hint()
 	if _dialogue_active and _dialogue_page >= 2:
 		_finish_dialogue()
 		return
@@ -118,7 +124,7 @@ func _talk() -> void:
 		message = second_line
 		_dialogue_page = 2
 	var should_play_voice: bool = bool(npc.get("voice_enabled", true)) and message == String(npc.get("line", ""))
-	GameState.npc_dialogue_requested.emit(self, String(npc.get("name", npc_id)), String(npc.get("role", "倖存者")), message)
+	GameState.npc_dialogue_requested.emit(self, String(npc.get("name", npc_id)), String(npc.get("role", "村民")), message)
 	if should_play_voice:
 		AudioManager.play_voice("npc_" + npc_id)
 	else:
@@ -182,6 +188,10 @@ func _add_sprite() -> void:
 	shadow.color = Color(0.03, 0.02, 0.04, 0.44)
 	add_child(shadow)
 
+	_sprite = VILLAGER.create(npc_id)
+	if _sprite != null:
+		add_child(_sprite)
+		return
 	_sprite = Sprite2D.new()
 	var npc_texture: Texture2D = _npc_texture()
 	_sprite.texture = npc_texture if npc_texture != null else PIXEL.new().make_texture(Vector2i(84, 98), [color.darkened(0.35), color, color.lightened(0.25)], npc_id.length())

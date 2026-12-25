@@ -25,16 +25,16 @@ func _ready() -> void:
 	y_sort_enabled = true
 	GameState.current_scene_id = "guild"
 	set_meta("map_world_size", Vector2(MAP_TILES.x * TILE_SIZE, MAP_TILES.y * TILE_SIZE))
-	set_meta("map_scene_label", "冒險公會")
+	set_meta("map_scene_label", "井約公會")
 	AudioManager.play_music("guild")
 	var backdrop: Node2D = BACKDROP_SCRIPT.new()
 	backdrop.setup("guild", MAP_TILES, 4096, "guild")
 	add_child(backdrop)
 	_add_boundaries(Vector2(MAP_TILES.x * TILE_SIZE, MAP_TILES.y * TILE_SIZE))
 	_add_decor()
-	_add_counter("contract", "委託板：查看並選擇委託", Vector2(330, 390), Color8(102, 74, 118), "委託板")
-	_add_counter("reward", "回報櫃台：交付完成委託", Vector2(680, 275), Color8(75, 96, 122), "回報櫃台")
-	_add_counter("to_wasteland", "前往目前委託路線", Vector2(1080, 540), Color8(92, 88, 56), "出擊門")
+	_add_counter("contract", "差事板：看有哪些差事", Vector2(330, 390), Color8(102, 74, 118), "差事板")
+	_add_counter("reward", "米婭的櫃臺：交差", Vector2(680, 275), Color8(75, 96, 122), "櫃臺")
+	_add_counter("to_wasteland", "出發，往差事所在的路", Vector2(1080, 540), Color8(92, 88, 56), "大門")
 	_add_counter("to_village", "返回村莊", Vector2(560, 720), Color8(64, 110, 70), "回村門")
 	_register_ground_contacts(backdrop)
 	_spawn_npcs()
@@ -44,8 +44,11 @@ func _ready() -> void:
 	add_child(player)
 	if player.has_method("set_world_bounds"):
 		player.set_world_bounds(WORLD_RECT)
+	var lighting: Node2D = preload("res://scripts/systems/WorldLighting.gd").new()
+	lighting.setup("guild", player)
+	add_child(lighting)
 	add_child(HUD_SCENE.instantiate())
-	GameState.notify("冒險公會：靠近委託板按 [E] 選任務；回報櫃台可交付，出擊門可前往目前路線。")
+	GameState.notify("井約公會。差事板接差事，米婭的櫃臺交差。")
 
 func _add_projectile_pool(limit: int) -> void:
 	var pool: Node = PROJECTILE_POOL_SCRIPT.new()
@@ -254,7 +257,7 @@ func _on_interacted(id: String) -> void:
 			GameState.complete_active_quest()
 		"to_wasteland":
 			if GameState.active_quest_id.is_empty():
-				GameState.notify("尚未接委託，仍可從村莊六門選擇探索路線。")
+				GameState.notify("還沒接差事。也可以從村裡六道門自己出去走走。")
 			GameState.seed = randi_range(1000, 999999)
 			SceneRouter.change_to("wasteland", "from_guild")
 		"to_village":
@@ -266,4 +269,4 @@ func _open_contract_catalog() -> void:
 	if hud != null and hud.has_method("open_contracts"):
 		hud.call("open_contracts")
 	else:
-		GameState.notify("委託清單尚未載入，請按 [J] 開啟委託頁。")
+		GameState.notify("按 [J] 看井約。")

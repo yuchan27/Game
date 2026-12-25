@@ -14,6 +14,7 @@ const ASSET_LOADER := preload("res://scripts/utils/RuntimeAssetLoader.gd")
 const CHUNK_TILE_SIZE := 16
 const WASTELAND_SURFACE_SIZE := 64
 const MATERIAL_MASK_STEP := 8.0
+const MASK_PADDING := 4 # Texels shared with neighbours so warped lookups never show a chunk seam.
 
 static var _wasteland_surface_cache: Dictionary = {}
 static var _ground_shader: Shader
@@ -51,6 +52,8 @@ var _material_architecture_feet: Array[Rect2] = []
 var _material_mask_key := ""
 
 func setup(new_mode: String, size_tiles: Vector2i, new_seed: int, new_route_id := "") -> void:
+	# Contact shadows, telegraphs and dust sit at -1 and -2. At zero the ground buried them all.
+	z_index = -10
 	mode = new_mode
 	map_size = size_tiles
 	world_seed = new_seed
@@ -289,7 +292,6 @@ func _load_ground_material() -> void:
 		_ground_shader = Shader.new()
 		_ground_shader.code = """
 shader_type canvas_item;
-render_mode unshaded;
 uniform sampler2D earth_texture : source_color, filter_nearest, repeat_enable;
 uniform sampler2D road_texture : source_color, filter_nearest, repeat_enable;
 uniform sampler2D water_texture : source_color, filter_nearest, repeat_enable;
@@ -307,6 +309,8 @@ uniform float paving_continuity = 0.0;
 uniform vec2 chunk_origin;
 uniform vec2 mask_size;
 uniform vec4 region_tint : source_color = vec4(1.0);
+uniform vec4 growth : source_color = vec4(0.34, 0.27, 0.13, 1.0);
+uniform float growth_density = 0.30;
 varying vec2 ground_position;
 void vertex() { ground_position = VERTEX + chunk_origin; }
 float grain(vec2 p) {
@@ -318,13 +322,61 @@ float grain(vec2 p) {
 	float d = fract(sin(dot(cell + vec2(1.0), vec2(127.1, 311.7))) * 43758.5453);
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(269.5, 183.3))) * 43758.5453); }
+// Dry tufts: a few leaning blades per occupied cell, dark at the root.
+vec4 tufts(vec2 p) {
+	vec4 result = vec4(0.0);
+	for (int layer = 0; layer < 2; layer++) {
+		vec2 q = p + float(layer) * vec2(37.0, 53.0);
+		vec2 cell = floor(q / 46.0);
+		float chance = hash(cell + float(layer) * 11.0);
+		if (chance > growth_density * smoothstep(0.30, 0.62, grain(q * 0.13 + 40.0)) * 1.6) { continue; }
+		vec2 local = floor(q - cell * 46.0 - vec2(14.0 + 18.0 * hash(cell + 3.1), 30.0 + 10.0 * hash(cell + 7.7)));
+		for (int blade = 0; blade < 6; blade++) {
+			float b = float(blade);
+			float height = 5.0 + 8.0 * hash(cell + b * 1.7);
+			float up = -local.y;
+			if (up < 0.0 || up > height) { continue; }
+			float lean = (b - 2.5) * 0.34 * (up / height) * 3.0;
+			if (abs(local.x - (b - 2.5) * 2.0 - floor(lean + 0.5)) < 0.6) {
+				result = vec4(growth.rgb * (0.55 + 0.75 * up / height) * (0.85 + 0.3 * hash(cell + b)), 1.0);
+			}
+		}
+	}
+	return result;
+}
+// Loose stones with a lit upper-left face and a short contact shadow.
+vec4 stones(vec2 p) {
+	vec2 cell = floor(p / 58.0);
+	float chance = hash(cell + 91.0);
+	if (chance > 0.30) { return vec4(0.0); }
+	vec2 local = p - cell * 58.0 - vec2(16.0) - 24.0 * vec2(hash(cell + 2.0), hash(cell + 5.0));
+	vec2 radius = vec2(3.0 + 6.0 * hash(cell + 8.0), 0.0);
+	radius.y = radius.x * 0.68;
+	float body = length(local / radius);
+	if (body < 1.0) {
+		float light = dot(local / radius, vec2(-0.55, -0.83));
+		float tone = 0.62 + 0.34 * floor(light * 2.5 + 0.5) / 2.5;
+		return vec4(vec3(0.43, 0.405, 0.37) * tone * (0.9 + 0.3 * hash(cell)), 1.0);
+	}
+	if (length((local - vec2(2.0, 2.5)) / radius) < 1.12) { return vec4(0.0, 0.0, 0.0, 0.45); }
+	return vec4(0.0);
+}
 void fragment() {
 	vec2 p = floor(ground_position) + vec2(0.5);
 	vec4 earth = texture(earth_texture, earth_region.xy + fract(p / earth_size) * earth_region.zw);
 	vec4 road = texture(road_texture, road_region.xy + fract(p / road_size) * road_region.zw);
 	earth.rgb = mix(vec3(0.16, 0.145, 0.125), earth.rgb, earth_contrast);
 	road.rgb = mix(vec3(0.16, 0.145, 0.125), road.rgb, road_contrast);
-	vec4 mask = texture(ground_mask, ((p - chunk_origin) / 8.0 + vec2(1.0)) / mask_size);
+	// Emboss each material from its own brightness; the key light comes from the upper left.
+	vec3 luma = vec3(0.30, 0.59, 0.11);
+	float earth_next = dot(texture(earth_texture, earth_region.xy + fract((p + vec2(1.0, 1.0)) / earth_size) * earth_region.zw).rgb, luma);
+	float road_next = dot(texture(road_texture, road_region.xy + fract((p + vec2(1.0, 1.0)) / road_size) * road_region.zw).rgb, luma);
+	earth.rgb *= 1.0 + clamp((dot(earth.rgb, luma) - earth_next * earth_contrast) * 1.1, -0.16, 0.20);
+	road.rgb *= 1.0 + clamp((dot(road.rgb, luma) - road_next * road_contrast) * 1.3, -0.20, 0.26);
+	// Bend every authored outline so shores and road shoulders look eroded, not cut out.
+	vec2 warp = (vec2(grain(p * 0.42), grain(p * 0.42 + 91.0)) - 0.5) * 40.0 + (vec2(grain(p * 1.6 + 17.0), grain(p * 1.6 + 63.0)) - 0.5) * 15.0;
+	vec4 mask = texture(ground_mask, ((p - chunk_origin + warp) / 8.0 + vec2(4.0)) / mask_size);
 	float wear = grain(p) - 0.5;
 	// Break a corridor shoulder into worn bays instead of a straight decal edge.
 	float shoulder_wear = grain(p * 0.21) - 0.5;
@@ -335,7 +387,14 @@ void fragment() {
 	road_mix *= mix(paving_patches, max(paving_patches, paving_continuity), smoothstep(0.64, 0.96, mask.r));
 	road_mix *= 1.0 - mask.a * 0.66;
 	vec3 surface = mix(earth.rgb, road.rgb, road_mix) * region_tint.rgb;
-	surface *= 0.97 + grain(p * 0.11) * 0.06;
+	// Broad damp and dusty fields keep large open ground from reading as one flat sheet.
+	float field = grain(p * 0.045 + 13.0) * 0.6 + grain(p * 0.12 + 57.0) * 0.4;
+	surface *= mix(vec3(0.74, 0.76, 0.80), vec3(1.16, 1.11, 1.02), floor(smoothstep(0.22, 0.78, field + wear * 0.10) * 7.0) / 7.0);
+	float open_ground = (1.0 - smoothstep(0.15, 0.55, road_mix)) * (1.0 - smoothstep(0.10, 0.30, mask.g)) * (1.0 - mask.a);
+	vec4 stone = stones(p);
+	surface = mix(surface, stone.rgb, stone.a * step(mask.g, 0.2) * step(road_mix, 0.34 + 0.4 * hash(floor(p / 58.0) + 4.0)) * (1.0 - mask.a));
+	vec4 tuft = tufts(p);
+	surface = mix(surface, tuft.rgb, tuft.a * step(0.45, open_ground));
 	float basin = smoothstep(0.48, 0.73, mask.g + wear * 0.10);
 	float rim = smoothstep(0.22, 0.49, mask.g) * (1.0 - basin);
 	float kind = floor(mask.b * 5.0 + 0.5);
@@ -365,6 +424,21 @@ void fragment() {
 	}
 	surface = mix(surface, rim_color, rim_strength);
 	pool *= 0.85 + grain(p + vec2(173.0, 89.0)) * 0.30 + earth.r * 0.14;
+	float shore = smoothstep(0.02, 0.30, basin) * (1.0 - smoothstep(0.30, 0.95, basin));
+	bool liquid = (kind > 0.5 && kind < 1.5) || kind > 4.5;
+	if (liquid) {
+		vec2 flow = floor(p / 2.0) * 2.0;
+		float ripple = grain(flow * vec2(1.3, 3.4) + vec2(TIME * 9.0, TIME * 3.0)) - grain(flow * vec2(1.6, 4.2) - vec2(TIME * 6.0, 0.0));
+		pool *= 0.88 + 0.22 * ripple;
+		pool += vec3(0.20, 0.26, 0.23) * step(0.52, ripple) * basin * 0.6;
+		pool = mix(pool, vec3(0.50, 0.56, 0.47) * region_tint.rgb, shore * step(0.52, grain(p * 1.1 + vec2(0.0, TIME * 5.0))) * 0.55);
+	} else if (kind > 2.5 && kind < 3.5) {
+		float crust = grain(p * 1.9) * 0.55 + grain(p * 4.6) * 0.45;
+		float heat = smoothstep(0.50, 0.40, abs(crust - 0.5) * 7.0) * (0.75 + 0.25 * sin(TIME * 1.3 + crust * 9.0));
+		pool = mix(vec3(0.085, 0.055, 0.045) * (0.8 + crust * 0.7), vec3(1.0, 0.42, 0.10), floor(heat * 4.0) / 4.0 * 0.85);
+	}
+	pool *= 1.0 - shore * 0.35;
+	surface *= 1.0 - smoothstep(0.10, 0.48, mask.g) * (1.0 - basin) * (kind > 3.5 && kind < 4.5 ? 0.0 : 0.30);
 	COLOR = vec4(mix(surface, pool, basin), 1.0);
 }
 """
@@ -412,6 +486,17 @@ void fragment() {
 		if tint_valid:
 			tint = Color(float(regional_tint[0]), float(regional_tint[1]), float(regional_tint[2]))
 	_ground_material.set_shader_parameter("region_tint", tint)
+	var growth: Array = {
+		"village": [Color(0.40, 0.34, 0.16), 0.26],
+		"guild": [Color(0.30, 0.26, 0.16), 0.05],
+		"toxic_marsh": [Color(0.32, 0.40, 0.13), 0.62],
+		"crystal_scar": [Color(0.36, 0.27, 0.42), 0.20],
+		"old_factory": [Color(0.38, 0.24, 0.12), 0.16],
+		"ruined_metropolis": [Color(0.30, 0.33, 0.24), 0.28],
+		"underground_facility": [Color(0.18, 0.34, 0.33), 0.12],
+	}.get(route_id, [Color(0.42, 0.33, 0.15), 0.40])
+	_ground_material.set_shader_parameter("growth", growth[0])
+	_ground_material.set_shader_parameter("growth_density", growth[1])
 	if mode in ["village", "guild"]:
 		_load_hub_material_layout(manifest)
 		return
@@ -501,9 +586,9 @@ func _make_ground_mask(origin: Vector2, extent: Vector2) -> ImageTexture:
 	var cache_key := "%s:%s:%s" % [_material_mask_key, origin, extent]
 	if _ground_mask_cache.has(cache_key):
 		return _ground_mask_cache[cache_key] as ImageTexture
-	var size := Vector2i(ceili(extent.x / MATERIAL_MASK_STEP) + 2, ceili(extent.y / MATERIAL_MASK_STEP) + 2)
+	var size := Vector2i(ceili(extent.x / MATERIAL_MASK_STEP) + MASK_PADDING * 2, ceili(extent.y / MATERIAL_MASK_STEP) + MASK_PADDING * 2)
 	var image := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
-	var chunk_bounds := Rect2(origin, extent).grow(MATERIAL_MASK_STEP)
+	var chunk_bounds := Rect2(origin, extent).grow(MATERIAL_MASK_STEP * MASK_PADDING)
 	var roads: Array[Dictionary] = []
 	var areas: Array[Dictionary] = []
 	var architecture_feet: Array[Rect2] = []
@@ -524,7 +609,7 @@ func _make_ground_mask(origin: Vector2, extent: Vector2) -> ImageTexture:
 			architecture_feet.append(foot)
 	for y in range(size.y):
 		for x in range(size.x):
-			var p := origin + (Vector2(x, y) - Vector2(0.5, 0.5)) * MATERIAL_MASK_STEP
+			var p := origin + (Vector2(x, y) + Vector2(0.5, 0.5) - Vector2.ONE * MASK_PADDING) * MATERIAL_MASK_STEP
 			var road := 0.0
 			for path: Dictionary in roads:
 				var depth: float
@@ -584,7 +669,7 @@ func register_ground_contacts(contacts: Array[Rect2]) -> void:
 		var bounds := Rect2(chunk.position, extent)
 		var affected := false
 		for foot: Rect2 in contacts:
-			if foot.grow(24.0).intersects(bounds):
+			if foot.grow(56.0).intersects(bounds):
 				affected = true
 				break
 		if not affected:

@@ -1,8 +1,39 @@
 # QA report index
 
-Updated: 2026-10-25 (Asia/Taipei).
+Updated: 2026-12-26 (Asia/Taipei).
 
-## Latest integrated checkpoint (2026-10-25)
+## 《涸井騎士》 redesign checkpoint (2026-12-26)
+
+Godot 4.6.3, isolated project mirrors and save folders, working tree on top of `4f00f40` (same files as `main` `07cfa8b`). The player's own save was never opened.
+
+| Check | Result | Covers |
+| --- | --- | --- |
+| Python data tests | 37/37 | data contracts, free chapter order, no early reveals, no retired vocabulary |
+| Regression scenes | Validation, Gameplay, Collision, Directional, WorldAtlas, WorldExpansion, SceneEntrance, AutomatedPlaytest: exit 0 | rules, saves, echoes, input, motion, transitions |
+| Visual review | 77/77 captures, 318/318 runtime checks | every page at three window sizes, six regions |
+| Chapter 1 journey (real keyboard and mouse input) | 109/109 | two outings, hand-in, reload |
+| Chapter 2 journey (real input) | 50/50 | two outings, hand-in, reload |
+| Whole campaign, injected keys only | chapters 1 to 6 in one life at dodge-miss rates 0, 0.5, 0.6 and 1.0, both choice sets: complete; 0 to 2 deaths | about 19 game minutes; own pathfinding, combat, deaths, hand-ins |
+| Chapters 3 to 6 on screen in real time | complete, 0 failures | same driver, 1280x720 |
+| Campaign sweep | all six chapters, both options of every choice, 0 failures | real scenes, waves, settlement, hand-in |
+| Performance, 50 enemies and boss, 1280x720, Arc 140V | mean 16.69 ms, p95 16.90 ms, max 22.61 ms | same scene before the redesign: max 16.8 ms |
+| `--export-pack`, then run by the engine | no load errors; title, village and road render | packed fonts, motion, villagers, icons, score |
+| Asset audit (`AssetAuditRunner`) | 361 uses, 187 files, 0 stand-ins | villagers, portraits, enemies, knight, held weapons, icons, landmarks, music, ambience, effects |
+
+Walking every chapter found faults the sweep could not: armour reduced late blows to 1 point, no road
+was stronger than the first, the boss fell in seven strikes, a player's own echo stopped a defence
+from ever finishing, and archers shot at walls. All are fixed. In runs before the fixes the driver
+also stalled; those were its own habits (sidestepping one archer for ever) and were corrected there.
+
+What this does not show: the driver is a machine. Nobody has measured how a person finds the pacing
+or difficulty. Sound was checked by decoding, length, loudness and spectrum, not by
+ear. No Windows executable was built, because export templates are not installed.
+
+Journey drivers use wall-clock limits. Two failures during this work were caused by other tests
+running beside them; one was a real balance fault (0.34 s heavy wind-ups that chained knockdowns)
+and led to the current wind-up and knockdown values.
+
+## Earlier integrated checkpoint (2026-10-25)
 
 Godot 4.6.3 isolated `visual` profile `20261025T020943Z-87d60cad` passed
 **29/29 QA steps** on source-tree SHA-256

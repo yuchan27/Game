@@ -13,6 +13,8 @@ const CAMPAIGN_ACTION_SCRIPT := preload("res://scripts/components/CampaignAction
 const LEVEL_GENERATOR_SCRIPT := preload("res://scripts/systems/LevelGenerator.gd")
 const PROJECTILE_POOL_SCRIPT := preload("res://scripts/systems/ProjectilePool.gd")
 const ATMOSPHERE_SCRIPT := preload("res://scripts/components/WastelandAtmosphere.gd")
+const ECHO_SCRIPT := preload("res://scripts/components/EchoKnight.gd")
+const LIGHTING_SCRIPT := preload("res://scripts/systems/WorldLighting.gd")
 
 const DEFAULT_PROP_NODES := 58
 const DEFAULT_RESOURCE_NODES := 24
@@ -21,6 +23,8 @@ const DEFAULT_ENEMY_LIMIT := 50
 const MAX_ACTIVE_ENEMIES := 50
 const POPULATION_CHECK_INTERVAL := 0.2
 const BOSS_ID := "waste_titan"
+const ELITE_INTERVAL := 9
+const ELITE_TRAIT_ORDER := ["hasty", "plated", "volatile"]
 
 var player: Node2D
 var world_size: Vector2 = Vector2(5760, 4480)
@@ -57,7 +61,7 @@ func _ready() -> void:
 		route_data = DataRegistry.get_wasteland_route(route_id)
 		GameState.current_route_id = route_id
 	GameState.begin_expedition()
-	AudioManager.play_music(String(route_data.get("music", "wasteland")))
+	AudioManager.play_music(route_id if AudioManager.FALLBACK_MUSIC.has(route_id) else "wasteland")
 	var params: Dictionary = DataRegistry.map_params
 	var tile_size: int = int(params.get("tile_size", 32))
 	var size_tiles: Vector2i = Vector2i(int(params.get("width_tiles", 180)), int(params.get("height_tiles", 140)))
@@ -66,9 +70,9 @@ func _ready() -> void:
 		size_tiles = Vector2i(clampi(int(route_size[0]), 180, 240), clampi(int(route_size[1]), 140, 200))
 	world_size = Vector2(size_tiles.x * tile_size, size_tiles.y * tile_size)
 	set_meta("map_world_size", world_size)
-	set_meta("map_scene_label", String(route_data.get("name", "廢土")))
+	set_meta("map_scene_label", String(route_data.get("name", "六地")))
 	_configure_exploration_layout()
-	route_seed = GameState.seed + int(route_data.get("seed_offset", 0))
+	route_seed = GameState.seed + int(route_data.get("seed_offset", 0)) + GameState.expedition_variation()
 	var backdrop: Node2D = BACKDROP_SCRIPT.new()
 	backdrop.setup("wasteland", size_tiles, route_seed, route_id)
 	add_child(backdrop)
@@ -100,13 +104,17 @@ func _ready() -> void:
 		if foot.size.x >= 30.0:
 			ground_contacts.append(foot)
 	backdrop.call("register_ground_contacts", ground_contacts)
+	var lighting: Node2D = LIGHTING_SCRIPT.new()
+	lighting.setup(route_id, player, atmo.get("modulate_node"))
+	add_child(lighting)
 	_prepare_combat_enemy_ids()
 	_spawn_enemies()
 	_maybe_spawn_boss()
+	_place_echo()
 	add_child(HUD_SCENE.instantiate())
 	GameState.stats_changed.connect(_refresh_contract_field_sites)
 	_update_region_notice()
-	GameState.notify(String(route_data.get("notice", "進入廢土。沿道路探索、擊倒污染體、回收資源後返回村莊。")))
+	GameState.notify(String(route_data.get("notice", "沿路走，記得回頭的方向。")))
 
 
 func _process(delta: float) -> void:
@@ -120,6 +128,17 @@ func _process(delta: float) -> void:
 	_update_region_notice()
 	_maybe_spawn_boss()
 	_maintain_enemy_population()
+
+
+## The knight's last death on this road kneels where it happened.
+func _place_echo() -> void:
+	var left_behind: Dictionary = GameState.route_echo(route_id)
+	if left_behind.is_empty():
+		return
+	var shade: CharacterBody2D = ECHO_SCRIPT.new()
+	shade.embody(player)
+	shade.global_position = Vector2(float(left_behind["x"]), float(left_behind["y"])).clamp(Vector2(96, 96), world_size - Vector2(96, 96))
+	add_child(shade)
 
 
 func _spawn_player(default_position: Vector2) -> void:
@@ -142,7 +161,7 @@ func _add_projectile_pool(limit: int) -> void:
 func _spawn_exit() -> void:
 	var exit: Area2D = INTERACTABLE_SCRIPT.new()
 	exit.interaction_id = "to_village"
-	exit.prompt = "撤離返村（帶回本趟收穫）"
+	exit.prompt = "回村（帶走身上的東西）"
 	exit.position = _return_gate_world_position()
 	exit.add_to_group("map_gate")
 	exit.set_meta("map_label", "回村門")
@@ -244,7 +263,7 @@ class HarvestableNode extends Node2D:
 		if not source_key.is_empty():
 			GameState.record_run_source(source_key)
 
-		GameState.notify("已開採 %s ➔ 獲得 %s！" % [node_label, "、".join(summary_parts)])
+		GameState.notify("%s：得到 %s" % [node_label, "、".join(summary_parts)])
 
 		var tween := create_tween()
 		tween.tween_property(sprite, "modulate", Color(0.45, 0.48, 0.52, 0.65), 0.35)
@@ -256,36 +275,36 @@ func _spawn_harvestable_nodes() -> void:
 	match route_id:
 		"scrap_highway":
 			harvest_configs = [
-				{"id": "ore_node", "label": "合金礦石脈", "path": "res://assets/sprites/props/ore_node.png", "drops": [{"item": "alloy_plate", "amount": 2}, {"item": "scrap", "amount": 8}]},
-				{"id": "scrap_pile", "label": "精密機械堆", "path": "res://assets/sprites/props/scrap_pile.png", "drops": [{"item": "broken_coil", "amount": 2}, {"item": "scrap", "amount": 10}]},
-				{"id": "barrel_stack", "label": "軍規物資箱", "path": "res://assets/sprites/props/barrel_stack.png", "drops": [{"item": "ammo", "amount": 8}, {"item": "scrap", "amount": 6}]}
+				{"id": "ore_node", "label": "鐵礦脈", "path": "res://assets/sprites/props/ore_node.png", "drops": [{"item": "alloy_plate", "amount": 2}, {"item": "scrap", "amount": 8}]},
+				{"id": "scrap_pile", "label": "鐵獸碎塊", "path": "res://assets/sprites/props/scrap_pile.png", "drops": [{"item": "broken_coil", "amount": 2}, {"item": "scrap", "amount": 10}]},
+				{"id": "barrel_stack", "label": "軍旗下的箱子", "path": "res://assets/sprites/props/barrel_stack.png", "drops": [{"item": "ammo", "amount": 8}, {"item": "scrap", "amount": 6}]}
 			]
 		"toxic_marsh":
 			harvest_configs = [
-				{"id": "herb_patch", "label": "變異發光草藥叢", "path": "res://assets/sprites/props/herb_patch.png", "drops": [{"item": "mutant_herb", "amount": 3}, {"item": "acid_sac", "amount": 1}]},
-				{"id": "crystal_node", "label": "腐蝕晶核簇", "path": "res://assets/sprites/props/crystal_node.png", "drops": [{"item": "bio_crystal", "amount": 2}, {"item": "acid_sac", "amount": 1}]},
-				{"id": "scrap_pile", "label": "沈降機械廢品", "path": "res://assets/sprites/props/scrap_pile.png", "drops": [{"item": "scrap", "amount": 12}, {"item": "mutant_herb", "amount": 2}]}
+				{"id": "herb_patch", "label": "苦艾叢", "path": "res://assets/sprites/props/herb_patch.png", "drops": [{"item": "mutant_herb", "amount": 3}, {"item": "acid_sac", "amount": 1}]},
+				{"id": "crystal_node", "label": "穢晶簇", "path": "res://assets/sprites/props/crystal_node.png", "drops": [{"item": "bio_crystal", "amount": 2}, {"item": "acid_sac", "amount": 1}]},
+				{"id": "scrap_pile", "label": "沉在泥裡的鐵", "path": "res://assets/sprites/props/scrap_pile.png", "drops": [{"item": "scrap", "amount": 12}, {"item": "mutant_herb", "amount": 2}]}
 			]
 		"crystal_scar":
 			harvest_configs = [
-				{"id": "crystal_node", "label": "共鳴紫晶脈石", "path": "res://assets/sprites/props/crystal_node.png", "drops": [{"item": "amethyst_gem", "amount": 2}, {"item": "bio_crystal", "amount": 2}]},
-				{"id": "ore_node", "label": "高能晶化礦堆", "path": "res://assets/sprites/props/ore_node.png", "drops": [{"item": "amethyst_gem", "amount": 2}, {"item": "mutant_core", "amount": 1}]}
+				{"id": "crystal_node", "label": "響石脈", "path": "res://assets/sprites/props/crystal_node.png", "drops": [{"item": "amethyst_gem", "amount": 2}, {"item": "bio_crystal", "amount": 2}]},
+				{"id": "ore_node", "label": "結晶的礦堆", "path": "res://assets/sprites/props/ore_node.png", "drops": [{"item": "amethyst_gem", "amount": 2}, {"item": "mutant_core", "amount": 1}]}
 			]
 		"old_factory":
 			harvest_configs = [
-				{"id": "scrap_pile", "label": "工業控制台殘骸", "path": "res://assets/sprites/props/scrap_pile.png", "drops": [{"item": "precision_chip", "amount": 2}, {"item": "scrap", "amount": 10}]},
-				{"id": "barrel_stack", "label": "高壓電漿儲能桶", "path": "res://assets/sprites/props/barrel_stack.png", "drops": [{"item": "dynamo_core", "amount": 1}, {"item": "ammo", "amount": 10}]},
-				{"id": "ore_node", "label": "重型合金鑄塊", "path": "res://assets/sprites/props/ore_node.png", "drops": [{"item": "alloy_plate", "amount": 3}, {"item": "precision_chip", "amount": 1}]}
+				{"id": "scrap_pile", "label": "燒黑的爐臺", "path": "res://assets/sprites/props/scrap_pile.png", "drops": [{"item": "precision_chip", "amount": 2}, {"item": "scrap", "amount": 10}]},
+				{"id": "barrel_stack", "label": "還溫著的鐵桶", "path": "res://assets/sprites/props/barrel_stack.png", "drops": [{"item": "dynamo_core", "amount": 1}, {"item": "ammo", "amount": 10}]},
+				{"id": "ore_node", "label": "冷掉的鑄塊", "path": "res://assets/sprites/props/ore_node.png", "drops": [{"item": "alloy_plate", "amount": 3}, {"item": "precision_chip", "amount": 1}]}
 			]
 		"ruined_metropolis":
 			harvest_configs = [
-				{"id": "scrap_pile", "label": "都市通訊站殘骸", "path": "res://assets/sprites/props/scrap_pile.png", "drops": [{"item": "precision_chip", "amount": 2}, {"item": "alloy_plate", "amount": 2}]},
-				{"id": "barrel_stack", "label": "防空應急物資箱", "path": "res://assets/sprites/props/barrel_stack.png", "drops": [{"item": "ammo", "amount": 12}, {"item": "scrap", "amount": 12}]}
+				{"id": "scrap_pile", "label": "倒塌的鐘架", "path": "res://assets/sprites/props/scrap_pile.png", "drops": [{"item": "precision_chip", "amount": 2}, {"item": "alloy_plate", "amount": 2}]},
+				{"id": "barrel_stack", "label": "守軍的箱子", "path": "res://assets/sprites/props/barrel_stack.png", "drops": [{"item": "ammo", "amount": 12}, {"item": "scrap", "amount": 12}]}
 			]
 		"underground_facility":
 			harvest_configs = [
-				{"id": "crystal_node", "label": "反應堆紫晶沉積", "path": "res://assets/sprites/props/crystal_node.png", "drops": [{"item": "amethyst_gem", "amount": 3}, {"item": "bio_crystal", "amount": 2}]},
-				{"id": "barrel_stack", "label": "低溫超導能源箱", "path": "res://assets/sprites/props/barrel_stack.png", "drops": [{"item": "dynamo_core", "amount": 2}, {"item": "acid_sac", "amount": 1}]}
+				{"id": "crystal_node", "label": "閘底的紫晶", "path": "res://assets/sprites/props/crystal_node.png", "drops": [{"item": "amethyst_gem", "amount": 3}, {"item": "bio_crystal", "amount": 2}]},
+				{"id": "barrel_stack", "label": "封蠟的鐵櫃", "path": "res://assets/sprites/props/barrel_stack.png", "drops": [{"item": "dynamo_core", "amount": 2}, {"item": "acid_sac", "amount": 1}]}
 			]
 
 	if harvest_configs.is_empty():
@@ -788,7 +807,7 @@ func _spawn_story_site() -> void:
 	var event_data: Dictionary = story_events[0]
 	var event_id: String = String(event_data.get("id", ""))
 	var chapter: int = int(event_data.get("chapter", 0))
-	var event_name: String = String(event_data.get("name", "劇情線索"))
+	var event_name: String = String(event_data.get("name", "舊物"))
 	var walkup_position := Vector2(float(walkup_data[0]) * world_size.x, float(walkup_data[1]) * world_size.y)
 	var site := Node2D.new()
 	site.name = "StorySite_%s" % route_id
@@ -825,7 +844,7 @@ func _spawn_story_site() -> void:
 
 	var interactable: Area2D = INTERACTABLE_SCRIPT.new()
 	interactable.interaction_id = "event:%s:%s" % [route_id, event_id]
-	interactable.prompt = "調查線索"
+	interactable.prompt = "查看"
 	interactable.radius = 112.0
 	interactable.interacted.connect(_on_event_interacted)
 	site.add_child(interactable)
@@ -833,7 +852,7 @@ func _spawn_story_site() -> void:
 		var visual_bounds := landmark_prop.get_visual_bounds()
 		var prompt_anchor := Vector2(visual_bounds.get_center().x, visual_bounds.position.y - 24.0) - walkup_position
 		if bool(site_data.get("hud_prompt", false)):
-			interactable.prompt = "調查 %s" % event_name
+			interactable.prompt = "查看%s" % event_name
 			interactable.set_screen_safe_prompt(prompt_anchor)
 		else:
 			interactable.set_prompt_anchor(prompt_anchor)
@@ -892,10 +911,10 @@ func _refresh_contract_field_sites() -> void:
 		var label: Label = entry["label"]
 		var done := GameState.field_objective_status(quest_id)
 		var active := GameState.active_quest_id == quest_id
-		var state_text := "已完成" if done else ("待處理" if active else "承接對應公會委託後可操作")
+		var state_text := "已完成" if done else ("未動" if active else "接下差事後才能動")
 		if not done and GameState.completed_quests.has(quest_id):
-			state_text = "既有委託已結案"
-		label.text = "%s\n%s" % [String(objective.get("name", "現場設施")), state_text]
+			state_text = "已了結"
+		label.text = "%s\n%s" % [String(objective.get("name", "舊閘")), state_text]
 		label.modulate = Color("a7b99b") if done else Color("e3dac5")
 		site.set_meta("map_label", label.text.replace("\n", "｜"))
 		var interaction: Area2D = entry.get("interaction")
@@ -905,7 +924,7 @@ func _refresh_contract_field_sites() -> void:
 		elif active and not done and not is_instance_valid(interaction):
 			interaction = INTERACTABLE_SCRIPT.new()
 			interaction.interaction_id = "field:%s" % quest_id
-			interaction.prompt = String(objective.get("action_name", "操作設施"))
+			interaction.prompt = String(objective.get("action_name", "動手"))
 			interaction.radius = 104.0
 			interaction.interacted.connect(_on_contract_field_interacted.bind(quest_id))
 			site.add_child(interaction)
@@ -930,13 +949,13 @@ func _on_contract_field_interacted(_interaction_id: String, quest_id: String) ->
 	if not GameState.complete_quest_field_objective(quest_id):
 		return
 	var objective: Dictionary = DataRegistry.get_quest(quest_id).get("field_objective", {})
-	var result := String(objective.get("completed_dialogue", "現場操作已完成。"))
+	var result := String(objective.get("completed_dialogue", "做完了。"))
 	if quest_id == "factory_sabotage":
-		result += "\n外圍增援已受干擾：此路線一般敵人的後續補充上限降低 6；現有守衛不會消失。"
-	result += "\n\n其餘擊殺、物資與返村交付條件仍需完成；此操作不另外發放報酬。"
+		result += "\n這一帶趕來的怪物會少一些。"
+	result += "\n\n差事還沒完，其餘的看 [J]。"
 	if GameState.has_active_expedition():
-		result += "\n本趟行動待安全撤離後保留。"
-	GameState.dialogue_requested.emit("R-17", String(objective.get("name", "現場行動")), result)
+		result += "\n走回村門才算數。"
+	GameState.dialogue_requested.emit("井騎士", String(objective.get("name", "途中之事")), result)
 
 
 func _add_story_site_prop(id: String, position: Vector2, blocking: bool, index: int) -> WorldProp:
@@ -1036,7 +1055,7 @@ func _spawn_exploration_points() -> void:
 
 		var area: Area2D = INTERACTABLE_SCRIPT.new()
 		area.interaction_id = "exploration:%s" % String(point["event"])
-		area.prompt = "調查／回收 %s" % String(point.get("name", "遺留物資"))
+		area.prompt = "翻找 %s" % String(point.get("name", "遺物"))
 		area.radius = 112.0
 		area.interacted.connect(_on_exploration_interacted)
 		marker.add_child(area)
@@ -1053,10 +1072,10 @@ func _spawn_exploration_points() -> void:
 		point["status_label"] = label
 		point["status_text"] = ""
 		if _exploration_point_claimed(point):
-			_set_exploration_status(point, "已回收")
+			_set_exploration_status(point, "已空")
 			reward_prop.modulate = Color(0.52, 0.52, 0.48, 0.72)
 		else:
-			_set_exploration_status(point, "守衛盤踞・接近後交戰")
+			_set_exploration_status(point, "有東西守著")
 
 
 func _add_exploration_edge_prop(id: String, position: Vector2) -> void:
@@ -1130,31 +1149,31 @@ func _refresh_exploration_marker(point: Dictionary) -> void:
 	var draft_available := _exploration_draft_available(point)
 	var status := String(point.get("status_text", ""))
 	if draft_available:
-		status = "%s・戰地調校可用" % status if not status.is_empty() else "戰地調校可用"
+		status = "%s・有殘誓" % status if not status.is_empty() else "有殘誓"
 	var label: Label = point.get("status_label") as Label
 	if label != null:
-		label.text = "%s\n%s" % [String(point.get("name", "探索據點")), status]
+		label.text = "%s\n%s" % [String(point.get("name", "遺跡")), status]
 	var marker: Node2D = point.get("marker_node") as Node2D
 	if marker != null:
 		if not _exploration_point_claimed(point) or draft_available:
 			marker.add_to_group("map_event")
 		else:
 			marker.remove_from_group("map_event")
-		var map_name := String(point.get("name", "探索據點"))
+		var map_name := String(point.get("name", "遺跡"))
 		if draft_available:
-			map_name += "・戰地調校"
+			map_name += "・殘誓"
 		marker.set_meta("map_label", "%s｜%s" % [map_name, status])
 	var interactable: Area2D = point.get("interactable_node") as Area2D
 	if interactable != null:
-		var name := String(point.get("name", "遺留物資"))
+		var name := String(point.get("name", "遺物"))
 		if draft_available and _exploration_point_claimed(point):
-			interactable.set("prompt", "戰地調校・%s" % name)
+			interactable.set("prompt", "殘誓・%s" % name)
 		elif draft_available:
-			interactable.set("prompt", "調查／回收 %s・戰地調校" % name)
+			interactable.set("prompt", "翻找 %s・殘誓" % name)
 		elif _exploration_point_claimed(point):
-			interactable.set("prompt", "已回收・%s" % name)
+			interactable.set("prompt", "已空・%s" % name)
 		else:
-			interactable.set("prompt", "調查／回收 %s" % name)
+			interactable.set("prompt", "翻找 %s" % name)
 
 
 func _refresh_exploration_points() -> void:
@@ -1174,11 +1193,11 @@ func _refresh_exploration_points() -> void:
 				living += 1
 		if living == 0:
 			point["cleared"] = true
-			_set_exploration_status(point, "守衛已清除・按 E 回收")
-			GameState.notify("%s 已肅清。返回據點按 E 回收遺留物資。" % String(point["name"]))
+			_set_exploration_status(point, "清乾淨了・按 E 翻找")
+			GameState.notify("%s 清乾淨了。回去按 E 翻找。" % String(point["name"]))
 			AudioManager.play_sfx("quest_complete")
 		else:
-			_set_exploration_status(point, "剩餘守衛 %d・清除後回收" % living)
+			_set_exploration_status(point, "還有 %d 隻守著" % living)
 
 
 func _activate_exploration_point(point: Dictionary) -> void:
@@ -1213,8 +1232,8 @@ func _activate_exploration_point(point: Dictionary) -> void:
 		return
 	point["guard_nodes"] = guards
 	point["active"] = true
-	_set_exploration_status(point, "剩餘守衛 %d・清除後回收" % guards.size())
-	GameState.notify("發現 %s：擊倒 %d 名守衛，再按 E 回收物資。" % [String(point["name"]), guards.size()])
+	_set_exploration_status(point, "還有 %d 隻守著" % guards.size())
+	GameState.notify("%s：有 %d 隻守著，清掉再翻找。" % [String(point["name"]), guards.size()])
 
 
 func _on_exploration_interacted(interaction_id: String) -> void:
@@ -1226,13 +1245,13 @@ func _on_exploration_interacted(interaction_id: String) -> void:
 			continue
 		if _exploration_point_claimed(point):
 			if not _offer_exploration_draft(point):
-				GameState.notify("%s 的物資已經回收過。" % String(point["name"]))
+				GameState.notify("%s 已經空了。" % String(point["name"]))
 			_refresh_exploration_marker(point)
 			return
 		_activate_exploration_point(point)
 		_refresh_exploration_points()
 		if not bool(point["cleared"]):
-			GameState.notify("%s 仍有守衛，先肅清附近的威脅。" % String(point["name"]))
+			GameState.notify("%s 還有東西守著。" % String(point["name"]))
 			return
 		GameState.record_field_claim(String(point["discovery_key"]))
 		var rewards: Dictionary = point.get("reward", {})
@@ -1241,10 +1260,10 @@ func _on_exploration_interacted(interaction_id: String) -> void:
 			var amount := int(rewards[item_id])
 			GameState.add_field_item(String(item_id), amount)
 			summary.append("%s ×%d" % [GameState.item_display_name(String(item_id)), amount])
-		_set_exploration_status(point, "已回收")
+		_set_exploration_status(point, "已空")
 		var reward_prop: WorldProp = point["reward_node"]
 		reward_prop.modulate = Color(0.52, 0.52, 0.48, 0.72)
-		GameState.notify("%s：%s\n獲得 %s" % [String(point["name"]), String(point.get("description", "回收完成。")), "、".join(summary)])
+		GameState.notify("%s：%s\n得到 %s" % [String(point["name"]), String(point.get("description", "沒有別的了。")), "、".join(summary)])
 		GameState.stats_changed.emit()
 		AudioManager.play_sfx("pickup")
 		_offer_exploration_draft(point)
@@ -1266,7 +1285,7 @@ func _update_region_notice() -> void:
 	if not nearest.is_empty() and nearest != _current_region:
 		_current_region = nearest
 		set_meta("current_region", nearest)
-		GameState.notify("抵達 %s。沿道路尋找守衛據點與遺留物資。" % nearest)
+		GameState.notify("%s" % nearest)
 
 
 func _route_resource_rect() -> Rect2:
@@ -1324,7 +1343,7 @@ func _spawn_events() -> void:
 	for i in range(positions.size()):
 		var event_data: Dictionary = global_events[i]
 		var event_id: String = "%s:%s" % [route_id, String(event_data.get("id", "event_%d" % i))]
-		var event_name: String = String(event_data.get("name", "廢土事件"))
+		var event_name: String = String(event_data.get("name", "路上的東西"))
 		var node: Area2D = INTERACTABLE_SCRIPT.new()
 		node.interaction_id = "event:" + event_id
 		node.prompt = event_name
@@ -1342,9 +1361,10 @@ func _spawn_events() -> void:
 		else:
 			var marker := Sprite2D.new()
 			var marker_item := "bio_crystal" if i % 2 == 0 else "mutant_core"
-			marker.texture = PIXEL.new().item_texture(marker_item)
-			marker.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-			marker.scale = Vector2(0.92, 0.92)
+			var art := ASSET_LOADER.item_icon(marker_item)
+			marker.texture = art if art != null else PIXEL.new().item_texture(marker_item)
+			marker.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			marker.scale = Vector2.ONE * (56.0 / marker.texture.get_width())
 			marker.position = positions[i]
 			add_child(marker)
 
@@ -1378,6 +1398,9 @@ func _maintain_enemy_population() -> void:
 		return
 	if _campaign_outing_actions_complete():
 		return
+	for action: Node in get_tree().get_nodes_in_group("campaign_action"):
+		if action.has_method("is_being_worked") and action.call("is_being_worked"):
+			return
 	var limit: int = _normal_enemy_limit()
 	var count: int = _normal_enemy_count()
 	while count < limit:
@@ -1485,12 +1508,27 @@ func _spawn_enemy_at_for_campaign(id: String, position: Vector2, campaign_action
 		return false
 	var enemy: CharacterBody2D = ENEMY_SCRIPT.new()
 	enemy.setup(id, data, player)
+	enemy.strengthen(route_data.get("threat", {}))
 	if not campaign_action_id.is_empty():
 		enemy.set_meta("campaign_action_id", campaign_action_id)
 		enemy.set_meta("campaign_wave_index", campaign_wave_index)
+	elif enemy_spawn_cursor % ELITE_INTERVAL == ELITE_INTERVAL - 1 and _is_elite_ground(position):
+		# Which trait appears where follows the expedition seed, so each trip reads differently.
+		enemy.make_elite(ELITE_TRAIT_ORDER[posmod(route_seed / 7 + enemy_spawn_cursor / ELITE_INTERVAL, ELITE_TRAIT_ORDER.size())])
 	enemy.global_position = position
 	add_child(enemy)
 	return true
+
+
+# Elites reward leaving the road. They never guard a required step or the way home.
+func _is_elite_ground(position: Vector2) -> bool:
+	for region: Rect2 in _campaign_regions:
+		if region.grow(620.0).has_point(position):
+			return false
+	for region: Rect2 in _exploration_path_regions:
+		if region.grow(190.0).has_point(position):
+			return false
+	return position.distance_to(_return_gate_world_position()) > 900.0
 
 
 func spawn_campaign_wave(campaign_action_id: String, wave_index: int, wave_size: int, center: Vector2) -> int:
@@ -1563,7 +1601,7 @@ func _maybe_spawn_boss() -> void:
 		_despawn_farthest_normal_enemy()
 	if _spawn_boss(_spawn_position_near_player(880.0, 1320.0, 64.0)):
 		boss_spawned = true
-		GameState.notify("廢土吞噬核心已鎖定 R-17，Boss 正在追殺你。")
+		GameState.notify("吞噬核心聽見你了。")
 
 
 func _despawn_farthest_normal_enemy() -> bool:
@@ -1572,7 +1610,7 @@ func _despawn_farthest_normal_enemy() -> bool:
 	var center: Vector2 = player.global_position if player != null and is_instance_valid(player) else Vector2.ZERO
 	for raw_node in get_tree().get_nodes_in_group("enemy"):
 		var node: Node2D = raw_node as Node2D
-		if node == null or not is_instance_valid(node) or node.is_in_group("boss") or node.has_meta("exploration_guard") or node.has_meta("campaign_action_id"):
+		if node == null or not is_instance_valid(node) or node.is_in_group("boss") or node is ECHO_SCRIPT or node.has_meta("exploration_guard") or node.has_meta("campaign_action_id"):
 			continue
 		var distance: float = center.distance_to(node.global_position)
 		if distance > farthest_distance:
@@ -1593,15 +1631,17 @@ func _spawn_boss(spawn_position: Vector2) -> bool:
 		return false
 	var boss: CharacterBody2D = ENEMY_SCRIPT.new()
 	boss.setup(BOSS_ID, boss_data, player)
+	boss.strengthen(route_data.get("threat", {}))
 	var source_key := _story_boss_source_key()
 	if not source_key.is_empty():
 		boss.set_meta("expedition_source_key", source_key)
 	boss.global_position = spawn_position
 	add_child(boss)
 	var beacon: Sprite2D = Sprite2D.new()
-	beacon.texture = PIXEL.new().item_texture("mutant_core")
-	beacon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	beacon.scale = Vector2(1.05, 1.05)
+	var core := ASSET_LOADER.item_icon("mutant_core")
+	beacon.texture = core if core != null else PIXEL.new().item_texture("mutant_core")
+	beacon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	beacon.scale = Vector2.ONE * (60.0 / beacon.texture.get_width())
 	beacon.position = boss.global_position + Vector2(0, 54)
 	add_child(beacon)
 	return true
@@ -1706,33 +1746,36 @@ func _on_event_interacted(interaction_id: String) -> void:
 	var bare_event_id: String = event_id.substr(separator + 1) if separator >= 0 else event_id
 	var event_data: Dictionary = DataRegistry.get_event(bare_event_id)
 	if event_data.is_empty():
-		GameState.notify("找不到這份事件紀錄。")
+		GameState.notify("這裡什麼都沒有。")
 		return
 	if bool(event_data.get("story", false)):
 		if event_route != route_id or String(event_data.get("route", "")) != event_route:
-			GameState.notify("這份劇情紀錄不屬於目前路線。")
+			GameState.notify("這東西不該在這裡。")
 			return
 		if GameState.has_story_discovery(event_route, bare_event_id):
-			GameState.notify("這份劇情紀錄已經整理過。")
+			GameState.notify("已經讀過了，在手記 [K] 裡。")
 			return
 		if not GameState.is_story_event_unlocked(bare_event_id):
 			match event_route:
 				"ruined_metropolis":
-					GameState.notify("完成前四條主線委託後，檔案庫才會回應。")
+					GameState.notify("書庫的門打不開。先把前四樁差事做完。")
 				"underground_facility":
-					GameState.notify("先完成都心檔案委託，才能讀取研究設施的記憶。")
+					GameState.notify("石碑上全是灰。先去白塔找到底冊。")
 				_:
-					GameState.notify("這段劇情紀錄目前尚未可讀。")
+					GameState.notify("現在還讀不懂。")
 			return
 		GameState.record_story_discovery(event_route, bare_event_id)
+		GameState.request_feedback("discovery", 0.0)
 		GameState.stats_changed.emit()
 		var chapter: int = int(event_data.get("chapter", 0))
 		var body := "%s\n\n%s" % [String(event_data.get("description", "")), String(event_data.get("revelation", ""))]
-		GameState.dialogue_requested.emit(String(event_data.get("name", "劇情紀錄")), "第 %d 章・劇情線索" % chapter, body)
+		if not String(event_data.get("follow_up", "")).is_empty():
+			body += "\n\n" + String(event_data["follow_up"])
+		GameState.dialogue_requested.emit(String(event_data.get("name", "舊物")), "舊物　第 %d 章" % chapter, body)
 		SaveManager.save_game(false)
 		return
 	if GameState.has_field_claim(event_id) or GameState.has_field_claim(bare_event_id):
-		GameState.notify("這個事件已經回收過。")
+		GameState.notify("這裡已經空了。")
 		return
 	GameState.record_field_claim(event_id)
 	var reward: Dictionary = event_data.get("reward", {})
@@ -1740,7 +1783,7 @@ func _on_event_interacted(interaction_id: String) -> void:
 		GameState.add_field_item(String(item_id), int(reward[item_id]))
 	var event_name: String = String(event_data.get("name", event_id))
 	var description: String = String(event_data.get("description", ""))
-	GameState.notify("%s 完成：%s" % [event_name, description])
+	GameState.notify("%s：%s" % [event_name, description])
 	SaveManager.save_game(false)
 
 

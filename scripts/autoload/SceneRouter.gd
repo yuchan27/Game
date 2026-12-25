@@ -33,7 +33,7 @@ func change_to(scene_id: String, spawn_point := "default", save_path := "", trav
 	if travel_reason == "extract" and (GameState.current_scene_id != "wasteland" or scene_id != "village" or spawn_point != "from_wasteland" or GameState.death_pending or GameState.hp <= 0):
 		return
 	if (GameState.has_active_expedition() or GameState.is_legacy_expedition()) and GameState.current_scene_id == "wasteland" and scene_id in ["village", "guild"] and travel_reason not in ["extract", "death"]:
-		GameState.notify("請抵達地圖 [M] 的返村門，才能帶回本趟收穫。")
+		GameState.notify("走到返村門才能回村（位置看 [M]）。")
 		return
 	if travel_reason == "death" and (not GameState.death_pending or scene_id != "village" or spawn_point != "clinic"):
 		return
@@ -54,7 +54,7 @@ func _queue_transition(scene_id: String, spawn_point: String, save_path: String,
 	_pending_save_path = save_path
 	_pending_travel_reason = travel_reason
 	_pending_load_data = load_data.duplicate(true)
-	AudioManager.play_sfx("transition")
+	AudioManager.play_sfx("gate")
 	call_deferred("_change_scene_deferred")
 
 func _change_scene_deferred() -> void:
@@ -120,7 +120,7 @@ func _change_scene_deferred() -> void:
 			GameState.set_scene(origin_scene, origin_spawn)
 			var failure_message := "場景載入失敗，請稍後重試。"
 			if travel_reason == "death":
-				failure_message = "維修艙載入失敗；按 [Esc] 開啟暫停選單，可重試回收或返回標題。"
+				failure_message = "回村失敗；按 [Esc] 可再試一次，或返回標題。"
 			GameState.notify(failure_message)
 	layer.queue_free()
 	get_tree().paused = false if error == OK else was_paused
@@ -147,16 +147,16 @@ func entrance_text(scene_id: String) -> Array[String]:
 	if scene_id == "wasteland":
 		var route := DataRegistry.get_wasteland_route(GameState.current_route_id)
 		var quest := DataRegistry.get_quest(GameState.active_quest_id)
-		var context := "自由回收・成果須從返村門帶回"
+		var context := "沒有差事。走回村門，東西才是你的。"
 		if not quest.is_empty():
-			context = "目前委託：" + String(quest.get("name", ""))
+			context = "差事：" + String(quest.get("name", ""))
 			if quest.get("route", "") == GameState.current_route_id:
 				var outing := GameState.campaign_outing()
 				if not outing.is_empty():
-					context = "本趟：" + String(outing.get("name", ""))
-		return [String(route.get("name", "廢土邊境")), context + "\n" + GameState.get_journey_hint()]
+					context = "這一趟：" + String(outing.get("name", ""))
+		return [String(route.get("name", "六地")), context + "\n" + GameState.get_journey_hint()]
 	if scene_id == "guild":
-		return ["回收者公會", "每一份委託，都有人在等你回來。\n" + GameState.get_journey_hint()]
+		return ["井約公會", "簽了名的，都有人等。\n" + GameState.get_journey_hint()]
 	if scene_id == "village":
-		return ["最後的燈火", "整理行囊、修復裝備，讓下一次出發更有把握。\n" + GameState.get_journey_hint()]
-	return ["廢土回收商", "灰燼之後的名字"]
+		return ["井畔", "二十一年沒有響過水聲的地方。\n" + GameState.get_journey_hint()]
+	return ["涸井騎士", "水在人在"]

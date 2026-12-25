@@ -2,7 +2,7 @@
   "recipes": [
     {
       "id": "ammo_pack",
-      "name": "彈藥包",
+      "name": "矢彈袋",
       "station": "forge",
       "cost": {
         "scrap": 8
@@ -13,7 +13,7 @@
     },
     {
       "id": "patched_armor",
-      "name": "初階護甲",
+      "name": "井工皮甲",
       "station": "craft",
       "cost": {
         "scrap": 12
@@ -24,7 +24,7 @@
     },
     {
       "id": "spark_cutter",
-      "name": "火花切割斧",
+      "name": "燧火闊刃",
       "station": "craft",
       "cost": {
         "scrap": 20,
@@ -36,7 +36,7 @@
     },
     {
       "id": "light_reinforced_armor",
-      "name": "初階改良護甲",
+      "name": "鐵片皮甲",
       "station": "craft",
       "cost": {
         "scrap": 18,
@@ -48,7 +48,7 @@
     },
     {
       "id": "crystal_guard",
-      "name": "中階護甲",
+      "name": "晶鱗甲",
       "station": "craft",
       "cost": {
         "scrap": 26,
@@ -60,7 +60,7 @@
     },
     {
       "id": "melee_sword",
-      "name": "高頻振刀",
+      "name": "霜紋長劍",
       "station": "craft",
       "cost": {
         "scrap": 24,
@@ -85,7 +85,7 @@
     },
     {
       "id": "coil_launcher",
-      "name": "線圈步槍",
+      "name": "雷紋長銃",
       "station": "mod",
       "cost": {
         "scrap": 28,
@@ -97,7 +97,7 @@
     },
     {
       "id": "ranged_pistol",
-      "name": "廢土制式手槍",
+      "name": "輕手弩",
       "station": "mod",
       "cost": {
         "scrap": 16,
@@ -109,7 +109,7 @@
     },
     {
       "id": "ranged_smg",
-      "name": "廢鐵衝鋒槍",
+      "name": "連發弩",
       "station": "mod",
       "cost": {
         "scrap": 22,
@@ -121,7 +121,7 @@
     },
     {
       "id": "ranged_shotgun",
-      "name": "雙管散彈槍",
+      "name": "雙管火門銃",
       "station": "mod",
       "cost": {
         "scrap": 24,
@@ -134,7 +134,7 @@
     },
     {
       "id": "ranged_revolver",
-      "name": "荒原重型左輪",
+      "name": "轉輪火銃",
       "station": "mod",
       "cost": {
         "scrap": 26,
@@ -146,7 +146,7 @@
     },
     {
       "id": "ranged_crossbow",
-      "name": "穿甲連弩",
+      "name": "穿甲重弩",
       "station": "mod",
       "cost": {
         "scrap": 24,
@@ -158,7 +158,7 @@
     },
     {
       "id": "ranged_explosive",
-      "name": "榴彈發射器",
+      "name": "擲火臼銃",
       "station": "mod",
       "cost": {
         "scrap": 34,
@@ -171,7 +171,7 @@
     },
     {
       "id": "shop_ammo",
-      "name": "補給彈藥",
+      "name": "阿洛的矢彈",
       "station": "shop",
       "cost": {
         "scrap": 4
@@ -182,7 +182,7 @@
     },
     {
       "id": "recycle_core",
-      "name": "核心拆解",
+      "name": "熔解穢核",
       "station": "recycle",
       "cost": {
         "mutant_core": 1
@@ -194,7 +194,7 @@
     },
     {
       "id": "heavy_ammo_crate",
-      "name": "重裝穿甲彈箱",
+      "name": "重矢彈箱",
       "station": "forge",
       "cost": {
         "scrap": 14,
@@ -206,7 +206,7 @@
     },
     {
       "id": "alloy_reinforced_armor",
-      "name": "合金複合中階護甲",
+      "name": "鍛鋼晶鱗甲",
       "station": "craft",
       "cost": {
         "scrap": 20,
@@ -218,7 +218,7 @@
     },
     {
       "id": "superconductor_coil_launcher",
-      "name": "超導線圈步槍",
+      "name": "銅圈雷紋長銃",
       "station": "mod",
       "cost": {
         "scrap": 24,
@@ -231,7 +231,7 @@
     },
     {
       "id": "crystal_transmutation",
-      "name": "紫晶精煉轉化",
+      "name": "響石煉晶",
       "station": "craft",
       "cost": {
         "scrap": 16,
@@ -243,7 +243,7 @@
     },
     {
       "id": "purified_core_synthesis",
-      "name": "工業重能核心合成",
+      "name": "爐心煉核",
       "station": "craft",
       "cost": {
         "scrap": 30,
@@ -256,7 +256,7 @@
     },
     {
       "id": "craft_terminal_controller",
-      "name": "終端操作器",
+      "name": "閘鑰",
       "station": "craft",
       "cost": {
         "alloy_plate": 2,

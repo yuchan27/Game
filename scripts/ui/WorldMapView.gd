@@ -1,6 +1,8 @@
 extends Control
 class_name WorldMapView
 
+const UiKit := preload("res://scripts/ui/UiKit.gd")
+
 signal expand_requested
 
 var full_screen := false
@@ -48,27 +50,19 @@ func _draw_mini_radar() -> void:
 	var center := size * 0.5
 	var radius := minf(size.x, size.y) * 0.46
 
-	# 1. Sleek semi-transparent circular dark glass
-	draw_circle(center, radius, Color(0.038, 0.052, 0.068, 0.78))
-
-	# 2. Concentric tactical range rings
-	draw_arc(center, radius, 0, TAU, 48, Color(0.28, 0.65, 0.72, 0.50), 1.5)
-	draw_arc(center, radius * 0.64, 0, TAU, 36, Color(0.20, 0.50, 0.56, 0.25), 1.0)
-	draw_arc(center, radius * 0.30, 0, TAU, 24, Color(0.20, 0.50, 0.56, 0.18), 1.0)
-
-	# 3. Fine crosshair axes
-	draw_line(Vector2(center.x - radius * 0.90, center.y), Vector2(center.x + radius * 0.90, center.y), Color(0.22, 0.55, 0.62, 0.20), 1.0)
-	draw_line(Vector2(center.x, center.y - radius * 0.90), Vector2(center.x, center.y + radius * 0.90), Color(0.22, 0.55, 0.62, 0.20), 1.0)
-
-	# 4. Rotating sweep beam
-	var time_sec: float = float(Time.get_ticks_msec()) * 0.001
-	var sweep_angle: float = fmod(time_sec * 1.8, TAU)
-	var sweep_end := center + Vector2(cos(sweep_angle), sin(sweep_angle)) * radius
-	draw_line(center, sweep_end, Color(0.42, 0.94, 0.88, 0.30), 1.2)
-
-	# 5. North compass mark
-	draw_line(Vector2(center.x, center.y - radius), Vector2(center.x, center.y - radius + 3.5), Color(0.96, 0.82, 0.35, 0.85), 2.0)
-	draw_string(ThemeDB.fallback_font, Vector2(center.x - 3.0, center.y - radius + 11.0), "N", HORIZONTAL_ALIGNMENT_CENTER, -1, 9, Color(0.96, 0.82, 0.35, 0.75))
+	# Smoked glass in a riveted iron ring, lit from the upper left like the world art.
+	draw_circle(center, radius, Color(0.045, 0.055, 0.058, 0.84))
+	for ring: float in [0.36, 0.68]:
+		draw_arc(center, radius * ring, 0, TAU, 40, Color(UiKit.WATER, 0.16), 1.0)
+	draw_line(center - Vector2(radius * 0.92, 0), center + Vector2(radius * 0.92, 0), Color(UiKit.WATER, 0.12), 1.0)
+	draw_line(center - Vector2(0, radius * 0.92), center + Vector2(0, radius * 0.92), Color(UiKit.WATER, 0.12), 1.0)
+	draw_arc(center, radius + 1.0, 0, TAU, 56, UiKit.INK, 7.0)
+	draw_arc(center, radius + 1.0, 0, TAU, 56, UiKit.IRON, 4.0)
+	draw_arc(center, radius + 1.0, PI * 0.95, PI * 1.75, 28, UiKit.IRON_LIGHT, 3.0)
+	for index in 8:
+		var bolt := center + Vector2.from_angle(index * PI / 4.0 + PI / 8.0) * (radius + 1.0)
+		draw_rect(Rect2(bolt - Vector2(1.5, 1.5), Vector2(3, 3)), UiKit.BRASS)
+	draw_string(UiKit.display_font(), Vector2(center.x - 6.0, center.y - radius + 15.0), "北", HORIZONTAL_ALIGNMENT_CENTER, -1, 12, UiKit.AMBER)
 
 	# 6. Player-centered tactical blips
 	var player_nodes := get_tree().get_nodes_in_group("map_player")
@@ -188,7 +182,7 @@ func _draw_route_frame(origin: Vector2, map_size: Vector2) -> void:
 					named_site_nearby = named_site_nearby or site_position.distance_to(position) < 30.0
 			if named_site_nearby:
 				continue # Its more specific site label already names this location.
-			draw_string(ThemeDB.fallback_font, position + Vector2(-35, -16), String(region.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, 160.0, 12, Color(0.73, 0.65, 0.49))
+			draw_string(UiKit.body_font(), position + Vector2(-35, -16), String(region.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, 160.0, 12, Color(0.73, 0.65, 0.49))
 		return
 	var center := origin + map_size * 0.5
 	for i in range(1, 4):
@@ -289,7 +283,7 @@ func _draw_group_markers(origin: Vector2, scale: float) -> void:
 		return a.instance_id < b.instance_id
 	)
 	var map_center_x := map_rect.get_center().x
-	var font: Font = ThemeDB.fallback_font
+	var font: Font = UiKit.body_font()
 	var placements: Array[Dictionary] = []
 	for entry: Dictionary in labels:
 		var display_text: String = entry.text
@@ -405,18 +399,18 @@ func _draw_legend() -> void:
 	var labels := []
 	if GameState.current_scene_id == "wasteland":
 		labels = [
-			["player", "玩家"],
+			["player", "你"],
 			["gate", "出口"],
-			["event", "事件"],
+			["event", "舊物"],
 			["boss", "Boss"],
-			["enemy", "敵人"],
-			["pickup", "物資"]
+			["enemy", "怪物"],
+			["pickup", "東西"]
 		]
 	else:
 		labels = [
-			["player", "玩家"],
+			["player", "你"],
 			["npc", "NPC"],
-			["station", "設施"],
+			["station", "去處"],
 			["gate", "出口"]
 		]
 	var x := 28.0
@@ -425,16 +419,16 @@ func _draw_legend() -> void:
 	for item in labels:
 		var marker := String(item[0])
 		draw_circle(Vector2(x, y), 5.0, MARKER_COLORS.get(marker, Color.WHITE))
-		draw_string(ThemeDB.fallback_font, Vector2(x + 10, y + 5), String(item[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
+		draw_string(UiKit.body_font(), Vector2(x + 10, y + 5), String(item[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
 		x += 82.0
-	var detail := _hovered_map_label if not _hovered_map_label.is_empty() else "游標移到標記可查看名稱與狀態；出口與重要據點優先顯示。"
-	draw_string(ThemeDB.fallback_font, Vector2(28, size.y - 9.0), detail, HORIZONTAL_ALIGNMENT_LEFT, size.x - 56.0, 12, Color(0.80, 0.75, 0.65))
+	var detail := _hovered_map_label if not _hovered_map_label.is_empty() else "游標移到標記上看名稱。"
+	draw_string(UiKit.body_font(), Vector2(28, size.y - 9.0), detail, HORIZONTAL_ALIGNMENT_LEFT, size.x - 56.0, 12, Color(0.80, 0.75, 0.65))
 
 func _draw_title() -> void:
 	var route := DataRegistry.get_wasteland_route(GameState.current_route_id)
-	var route_name := String(route.get("name", "村莊")) if GameState.current_scene_id == "wasteland" else _scene_label()
-	var title := "%s｜道路與探索據點　[M] 關閉　[G] 世界紀行" % route_name
-	draw_string(ThemeDB.fallback_font, Vector2(28, 28), title, HORIZONTAL_ALIGNMENT_LEFT, size.x - 56.0, 18, Color(0.96, 0.94, 0.88))
+	var route_name := String(route.get("name", "井畔村")) if GameState.current_scene_id == "wasteland" else _scene_label()
+	var title := "%s　　[M] 關閉　[G] 六地圖誌" % route_name
+	draw_string(UiKit.body_font(), Vector2(28, 28), title, HORIZONTAL_ALIGNMENT_LEFT, size.x - 56.0, 18, Color(0.96, 0.94, 0.88))
 
 func _map_scene() -> Node:
 	# The HUD may belong to a mounted review scene rather than current_scene.
@@ -459,11 +453,11 @@ func _scene_label() -> String:
 		return String(scene.get_meta("map_scene_label"))
 	match GameState.current_scene_id:
 		"village":
-			return "村莊"
+			return "井畔村"
 		"guild":
-			return "冒險公會"
+			return "井約公會"
 		"wasteland":
-			return "廢土"
+			return "六地"
 		_:
 			return "未知區域"
 

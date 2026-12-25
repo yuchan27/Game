@@ -1,7 +1,7 @@
 {
   "enemies": {
     "scrap_biter": {
-      "name": "腐爛掠食者",
+      "name": "腐犬",
       "type": "melee",
       "attack_pattern": "chase_and_bite",
       "hp": 28,
@@ -12,7 +12,7 @@
       "rare_drop_table": { "rust_blade": { "amount": 1, "chance": 5 } }
     },
     "toxic_runner": {
-      "name": "毒脊爬行獸",
+      "name": "棘行獸",
       "type": "fast",
       "attack_pattern": "dash_strike",
       "hp": 18,
@@ -23,7 +23,7 @@
       "rare_drop_table": { "recycler_glove": { "amount": 1, "chance": 6 } }
     },
     "spore_gunner": {
-      "name": "孢囊爆裂者",
+      "name": "孢囊人",
       "type": "ranged",
       "attack_pattern": "keep_distance_projectile",
       "hp": 22,
@@ -34,7 +34,7 @@
       "rare_drop_table": { "pipe_rifle": { "amount": 1, "chance": 7 } }
     },
     "rust_brute": {
-      "name": "巨噬腐肉獸",
+      "name": "噬肉巨漢",
       "type": "heavy",
       "attack_pattern": "slow_wide_melee",
       "hp": 72,
@@ -45,7 +45,7 @@
       "rare_drop_table": { "breaker_hammer": { "amount": 1, "chance": 8 } }
     },
     "rot_wing": {
-      "name": "腐化飛行體",
+      "name": "腐翼",
       "type": "flying",
       "attack_pattern": "orbiting_melee",
       "hp": 20,
@@ -56,7 +56,7 @@
       "rare_drop_table": { "acid_sprayer": { "amount": 1, "chance": 6 } }
     },
     "mech_husk": {
-      "name": "污染機械體",
+      "name": "穢鐵衛",
       "type": "hybrid",
       "attack_pattern": "mixed_melee_projectile",
       "hp": 46,
@@ -67,12 +67,12 @@
       "rare_drop_table": { "coil_launcher": { "amount": 1, "chance": 8 } }
     },
     "waste_titan": {
-      "name": "廢土吞噬核心",
+      "name": "吞噬核心",
       "type": "boss",
       "attack_pattern": "relentless_player_hunt",
-      "hp": 220,
+      "hp": 560,
       "speed": 70,
-      "damage": 22,
+      "damage": 28,
       "routes": ["crystal_scar", "old_factory"],
       "drop_table": { "scrap": 18, "ammo": 8, "bio_crystal": 3, "mutant_core": 2 },
       "rare_drop_table": {

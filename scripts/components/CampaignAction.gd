@@ -1,6 +1,8 @@
 extends Node2D
 class_name CampaignAction
 
+const CHANNEL_SLIP := 0.35
+const VILLAGER := preload("res://scripts/components/VillagerBody.gd")
 const PIXEL := preload("res://scripts/utils/PixelArtFactory.gd")
 const ASSET_LOADER := preload("res://scripts/utils/RuntimeAssetLoader.gd")
 const WORLD_PROP_SCRIPT := preload("res://scripts/components/WorldProp.gd")
@@ -32,7 +34,9 @@ var _duration := 3.0
 var _status_label: Label
 var _navigation_marker: Node2D
 var _escort_actor: Node2D
-var _payload_sprite: Sprite2D
+const BACK_LOAD := preload("res://scripts/components/BackLoad.gd")
+const LOAD_REACH := 74.0
+var _dropped_load: Node2D
 var _progress_dirty := false
 var _progress_write_timer := 0.0
 var _status_refresh_timer := 0.0
@@ -119,6 +123,11 @@ func _process(delta: float) -> void:
 	_update_status_label_position()
 
 
+## True while hands are on the wheel; the road sends nobody new until they let go.
+func is_being_worked() -> bool:
+	return action_type == "channel" and _status == "active" and Input.is_action_pressed("interact") and is_instance_valid(_player) and _player.global_position.distance_to(global_position) <= _radius
+
+
 func can_interact() -> bool:
 	if not is_instance_valid(_player) or not _route_choice_is_ready():
 		return false
@@ -154,7 +163,7 @@ func interact() -> void:
 func get_screen_safe_prompt_text() -> String:
 	if not can_interact():
 		return ""
-	var action_name := String(action_data.get("name", "現場行動"))
+	var action_name := String(action_data.get("name", "途中之事"))
 	if action_type == "channel" and bool(_progress.get("started", false)):
 		return "[E] 按住不放：%s" % action_name
 	var verb := "繼續" if _status == "active" else _interaction_verb()
@@ -172,15 +181,15 @@ func _interaction_verb() -> String:
 		return verb
 	match action_type:
 		"choice":
-			return "選擇調度"
+			return "抉擇"
 		"channel":
-			return "開始操作"
+			return "動手"
 		"escort":
 			return "開始護送"
 		"carry":
-			return "開始搬運"
+			return "背起"
 		"defend":
-			return "開始防守"
+			return "守住"
 	return "開始"
 
 
@@ -300,14 +309,14 @@ func _refresh_navigation_marker() -> void:
 		return
 	var checkpoint := clampi(int(_progress.get("checkpoint", 0)), 0, _waypoints.size() - 1)
 	_navigation_marker.global_position = _waypoints[checkpoint]
-	_navigation_marker.set_meta("map_label", "路點｜%s %d／%d" % [String(action_data.get("name", "行動")), checkpoint + 1, _waypoints.size()])
+	_navigation_marker.set_meta("map_label", "%s %d／%d" % [String(action_data.get("name", "行動")), checkpoint + 1, _waypoints.size()])
 	if not _navigation_marker.is_in_group("map_event"):
 		_navigation_marker.add_to_group("map_event")
 
 
 func _refresh_status_display() -> void:
 	queue_redraw()
-	var action_name := String(action_data.get("name", "現場行動"))
+	var action_name := String(action_data.get("name", "途中之事"))
 	var state_text := _status_description()
 	var map_text := "%s｜%s" % [action_name, state_text]
 	set_meta("map_label", map_text)
@@ -377,13 +386,13 @@ func _draw() -> void:
 func _status_description() -> String:
 	match _status:
 		"locked":
-			return "等待前置行動"
+			return "還不到時候"
 		"done":
 			var result_text := _definition_text("result_text")
 			return result_text if not result_text.is_empty() else "已完成"
 		"ready":
 			if not _route_choice_is_ready():
-				return "等待前段調度"
+				return "還不到時候"
 			return "靠近按 E %s" % _interaction_verb()
 		"active":
 			if not bool(_progress.get("started", false)):
@@ -399,13 +408,13 @@ func _active_progress_text() -> String:
 		"channel":
 			return "按住 E %.1f／%.1f 秒" % [float(_progress.get("elapsed", 0.0)), _duration]
 		"escort":
-			return "護送中 %d／%d・下一路點 [M]" % [int(_progress.get("checkpoint", 0)), _waypoints.size()]
+			return "護送 %d／%d・去處看 [M]" % [int(_progress.get("checkpoint", 0)), _waypoints.size()]
 		"carry":
-			return "攜帶中 %d／%d・下一路點 [M]" % [int(_progress.get("checkpoint", 0)), _waypoints.size()]
+			return "負重 %d／%d・去處看 [M]" % [int(_progress.get("checkpoint", 0)), _waypoints.size()]
 		"defend":
-			return "守住據點 %.0f／%.0f 秒・波次 %d／%d" % [float(_progress.get("elapsed", 0.0)), _duration, int(_progress.get("checkpoint", 0)), _wave_count]
+			return "守住 %.0f／%.0f 秒・第 %d 波，共 %d 波" % [float(_progress.get("elapsed", 0.0)), _duration, int(_progress.get("checkpoint", 0)), _wave_count]
 		"choice":
-			return "靠近按 E 選擇調度"
+			return "靠近按 E 抉擇"
 	return ""
 
 
@@ -425,7 +434,7 @@ func presentation_state() -> Dictionary:
 				maximum = float(_waypoints.size())
 	return {
 		"action_id": action_id,
-		"name": String(action_data.get("name", "現場行動")),
+		"name": String(action_data.get("name", "途中之事")),
 		"status": _status,
 		"text": _status_description(),
 		"waiting": is_active and not _wait_reason.is_empty(),
@@ -443,14 +452,14 @@ func _start_text() -> String:
 		return instruction
 	match action_type:
 		"channel":
-			return "按住 E，完成「%s」。離開或放開會中斷本次操作。" % String(action_data.get("name", "現場操作"))
+			return "按住 E：%s。放手會慢慢退回去。" % String(action_data.get("name", "途中之事"))
 		"escort":
-			return "人員已跟上。留在附近，沿 M 上的下一路點護送。"
+			return "他們跟上來了。別走太遠，去處看 [M]。"
 		"carry":
-			return "已帶上%s；沿 M 上的下一路點送抵據點。" % GameState.item_display_name(_payload_item_id())
+			return "背起%s。去處看 [M]，遇襲按 [F] 放下。" % GameState.item_display_name(_payload_item_id())
 		"defend":
-			return "守在據點範圍內。威脅未清除時，防守進度會暫停。"
-	return "現場行動已開始。"
+			return "守在圈內。附近有怪物時不算時間。"
+	return "開始了。"
 
 
 func _process_channel(delta: float) -> void:
@@ -458,9 +467,10 @@ func _process_channel(delta: float) -> void:
 	var is_near := _player.global_position.distance_to(global_position) <= _radius
 	var elapsed := float(_progress.get("elapsed", 0.0))
 	if not is_held or not is_near:
-		if elapsed > 0.0:
-			_progress["elapsed"] = 0.0
-			_mark_progress_dirty(true)
+		if elapsed > 0.0: # Letting go to fight costs ground, not everything.
+			_progress["elapsed"] = maxf(0.0, elapsed - delta * CHANNEL_SLIP)
+			_mark_progress_dirty()
+			_refresh_status_display()
 		return
 	var previous_bucket := int(floor(elapsed))
 	elapsed = minf(_duration, elapsed + delta)
@@ -490,13 +500,17 @@ func _process_escort(delta: float) -> void:
 		if _escort_actor.global_position.distance_to(_player.global_position) <= FOLLOWER_STOP_DISTANCE * 0.5:
 			_complete_action()
 		else:
-			_wait_reason = "靠近護送者完成會合"
+			_wait_reason = "回到他們身邊"
 		return
 	if _escort_actor.global_position.distance_to(_player.global_position) > FOLLOWER_STOP_DISTANCE:
-		_wait_reason = "靠近護送者才能繼續"
+		_wait_reason = "他們在等你，走近一點"
 		return
-	if _enemy_near(_escort_actor.global_position, FOLLOWER_ENEMY_DISTANCE):
-		_wait_reason = "清除護送者附近敵人"
+	var threatened := _enemy_near(_escort_actor.global_position, FOLLOWER_ENEMY_DISTANCE)
+	for worker: Node in _escort_actor.get_children():
+		if worker is VILLAGER:
+			worker.afraid = threatened
+	if threatened:
+		_wait_reason = "他們附近有怪物"
 		return
 	var before := _escort_actor.global_position
 	_escort_actor.global_position = before.move_toward(_waypoints[checkpoint], FOLLOWER_SPEED * delta)
@@ -512,30 +526,35 @@ func _process_carry() -> void:
 	_wait_reason = ""
 	if _waypoints.is_empty():
 		return
+	if Input.is_action_just_pressed("toggle_load"):
+		_toggle_load()
 	_ensure_payload()
+	if is_instance_valid(_dropped_load):
+		_wait_reason = "東西留在地上，回去按 [F] 背起"
+		return
 	var checkpoint := clampi(int(_progress.get("checkpoint", 0)), 0, _waypoints.size())
 	var route_waves := mini(_wave_count, _waypoints.size())
 	if checkpoint < route_waves:
 		if _spawned_wave_index == checkpoint:
 			if _count_live_wave_enemies(checkpoint) > 0:
-				_wait_reason = "清除本波伏擊敵人"
+				_wait_reason = "先清掉伏擊"
 				return
 			_spawned_wave_index = -1
 			checkpoint += 1
 			_progress["checkpoint"] = checkpoint
 			_mark_progress_dirty(true)
 		elif _count_live_wave_enemies(checkpoint) > 0:
-			_wait_reason = "清除本波伏擊敵人"
+			_wait_reason = "先清掉伏擊"
 			return
 		elif _player.global_position.distance_to(_waypoints[checkpoint]) <= _radius:
 			var spawned := _spawn_wave(checkpoint, _waypoints[checkpoint])
 			if spawned <= 0:
-				_wait_reason = "路點尚未就緒，保持戒備"
+				_wait_reason = "等一下，先戒備"
 				return
 			_spawned_wave_index = checkpoint
 			return
 		else:
-			_wait_reason = "前往標記路點，注意伏擊"
+			_wait_reason = "往標記走，小心伏擊"
 			return
 	else:
 		while checkpoint < _waypoints.size() and _player.global_position.distance_to(_waypoints[checkpoint]) <= _radius:
@@ -543,7 +562,7 @@ func _process_carry() -> void:
 			_progress["checkpoint"] = checkpoint
 			_mark_progress_dirty(true)
 		if checkpoint < _waypoints.size():
-			_wait_reason = "靠近下一路點繼續搬運"
+			_wait_reason = "往下一個標記走"
 	if checkpoint >= _waypoints.size():
 		_complete_action()
 
@@ -551,22 +570,22 @@ func _process_carry() -> void:
 func _process_defend(delta: float) -> void:
 	_wait_reason = ""
 	if _player.global_position.distance_to(global_position) > _radius:
-		_wait_reason = "留在據點範圍內防守"
+		_wait_reason = "留在圈內"
 		return
 	var checkpoint := maxi(0, int(_progress.get("checkpoint", 0)))
 	if _spawned_wave_index == checkpoint:
 		if _count_live_wave_enemies(checkpoint) > 0:
-			_wait_reason = "清除本波敵人後繼續"
+			_wait_reason = "先清掉這一波"
 			return
 		_spawned_wave_index = -1
 		checkpoint += 1
 		_progress["checkpoint"] = checkpoint
 		_mark_progress_dirty(true)
 	elif _count_live_wave_enemies(checkpoint) > 0:
-		_wait_reason = "清除本波敵人後繼續"
+		_wait_reason = "先清掉這一波"
 		return
 	if _enemy_near(global_position, _radius + 180.0):
-		_wait_reason = "清除據點附近敵人後繼續"
+		_wait_reason = "附近還有怪物"
 		return
 	if checkpoint < _wave_count:
 		var spawn_at := checkpoint == 0 or float(_progress.get("elapsed", 0.0)) >= _duration * float(checkpoint) / float(maxi(1, _wave_count))
@@ -575,7 +594,7 @@ func _process_defend(delta: float) -> void:
 			if spawned > 0:
 				_spawned_wave_index = checkpoint
 				return
-			_wait_reason = "等待下一波敵人"
+			_wait_reason = "牠們還會再來"
 	var elapsed := minf(_duration, float(_progress.get("elapsed", 0.0)) + delta)
 	_progress["elapsed"] = elapsed
 	_mark_progress_dirty()
@@ -605,6 +624,8 @@ func _enemy_near(center: Vector2, distance: float) -> bool:
 		var enemy := raw_enemy as Node2D
 		if enemy == null or not is_instance_valid(enemy) or bool(enemy.get("is_dead")):
 			continue
+		if String(enemy.get("enemy_id")) == "echo_knight":
+			continue # Your own shade waits where you fell, often right here. Meeting it stays a choice.
 		if enemy.global_position.distance_to(center) <= distance:
 			return true
 	return false
@@ -629,9 +650,17 @@ func _ensure_escort_actor() -> void:
 	shadow.polygon = shadow_points
 	shadow.color = Color(0.03, 0.02, 0.04, 0.42)
 	actor.add_child(shadow)
+	# Four well workers walk together; the saved position is the first one's.
+	var party := 0
+	for index in 4:
+		var worker := VILLAGER.create("well_worker_a" if index % 2 == 0 else "well_worker_b")
+		if worker != null:
+			worker.position = [Vector2.ZERO, Vector2(-44, 18), Vector2(40, 26), Vector2(-6, 52)][index]
+			actor.add_child(worker)
+			party += 1
 	var sprite := Sprite2D.new()
 	var asset := DataRegistry.get_visual_asset("npc_wasteland_survivor")
-	var texture := ASSET_LOADER.load_png(String(asset.get("path", "res://assets/sprites/npcs/wasteland_survivor.png")))
+	var texture := ASSET_LOADER.load_png(String(asset.get("path", "res://assets/sprites/npcs/wasteland_survivor.png"))) if party == 0 else null
 	if texture != null:
 		sprite.texture = texture
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -642,45 +671,45 @@ func _ensure_escort_actor() -> void:
 	_escort_actor = actor
 
 
+# The load is weight, not a picture on the knight: it limits him until he sets it down.
 func _ensure_payload() -> void:
-	if is_instance_valid(_payload_sprite) or not is_instance_valid(_player):
-		return
-	var item_id := _payload_item_id()
-	var resource: Dictionary = DataRegistry.get_resource(item_id)
-	var equipment: Dictionary = DataRegistry.get_equipment(item_id)
-	var asset_id := String(resource.get("icon_asset_id", equipment.get("icon_asset_id", "")))
-	var visual_asset: Dictionary = DataRegistry.get_visual_asset(asset_id)
-	var texture: Texture2D = ASSET_LOADER.load_png(DataRegistry.asset_path(asset_id)) if not asset_id.is_empty() else null
-	if texture != null:
-		var raw_crop: Variant = visual_asset.get("source_rect", [])
-		if raw_crop is Array and raw_crop.size() == 4:
-			var region := Rect2(float(raw_crop[0]), float(raw_crop[1]), float(raw_crop[2]), float(raw_crop[3]))
-			if region.size.x > 0.0 and region.size.y > 0.0 and Rect2(Vector2.ZERO, texture.get_size()).encloses(region):
-				var atlas := AtlasTexture.new()
-				atlas.atlas = texture
-				atlas.region = region
-				atlas.filter_clip = true
-				texture = atlas
-	if texture == null:
-		texture = PIXEL.new().item_texture(item_id)
-	var sprite := Sprite2D.new()
-	sprite.name = "CampaignCarryPayload"
-	sprite.texture = texture
-	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	var texture_size := texture.get_size()
-	var display_scale := minf(24.0 / texture_size.x, 22.0 / texture_size.y) if texture_size.x > 0.0 and texture_size.y > 0.0 else 0.35
-	sprite.scale = Vector2.ONE * display_scale
-	sprite.position = Vector2(20.0, -46.0)
-	sprite.z_index = 8
-	_player.add_child(sprite)
-	_payload_sprite = sprite
+	if is_instance_valid(_player):
+		_player.set("burdened", not is_instance_valid(_dropped_load))
 
+
+func _toggle_load() -> void:
+	if is_instance_valid(_dropped_load):
+		if _player.global_position.distance_to(_dropped_load.global_position) > LOAD_REACH:
+			return
+		_dropped_load.queue_free()
+		_dropped_load = null
+	else:
+		_dropped_load = BACK_LOAD.new()
+		_dropped_load.name = "DroppedLoad"
+		_host.add_child(_dropped_load)
+		_dropped_load.global_position = _player.global_position + Vector2(0, 4)
+		_dropped_load.add_to_group("map_event")
+		_dropped_load.set_meta("map_label", "你放下的東西")
+		_dropped_load.set_meta("map_marker", "event")
+	AudioManager.play_sfx("interact")
+	_ensure_payload()
+	_refresh_status_display()
+
+
+## What F does right now, for the prompt above the weapon slots.
+func load_prompt() -> String:
+	if action_type != "carry" or _status != "active" or not bool(_progress.get("started", false)):
+		return ""
+	if not is_instance_valid(_dropped_load):
+		return "負重　[F] 放下"
+	return "[F] 背起" if _player.global_position.distance_to(_dropped_load.global_position) <= LOAD_REACH else ""
 
 func _cleanup_payload() -> void:
-	if is_instance_valid(_payload_sprite):
-		_payload_sprite.queue_free()
-	_payload_sprite = null
-
+	if is_instance_valid(_player):
+		_player.set("burdened", false)
+	if is_instance_valid(_dropped_load):
+		_dropped_load.queue_free()
+	_dropped_load = null
 
 func _complete_action() -> void:
 	_flush_progress()

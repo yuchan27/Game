@@ -87,9 +87,9 @@ class ProjectDataTests(unittest.TestCase):
             row for row in self.docs["events"]["events"]
             if row["id"] == "story_factory_blackbox"
         )
-        self.assertIn("處理水先供地下避難所", event["description"])
-        self.assertIn("外圍住戶暫停供水", event["description"])
-        self.assertIn("複測後再恢復", event["description"])
+        self.assertIn("關五閘", event["description"])
+        self.assertIn("外圍六地暫且斷水", event["description"])
+        self.assertIn("穢退之日重開", event["description"])
         self.assertNotIn("保護壓力", event["description"])
 
     def test_story_chapters_must_be_unique_and_complete(self):
@@ -139,10 +139,10 @@ class ProjectDataTests(unittest.TestCase):
             quest["campaign_completion_text"],
             json.dumps(quest["campaign_outings"], ensure_ascii=False),
         ])
-        for claim in ["處理紀錄顯示", "地下避難所", "留給避難所", "外圍家庭被隔離斷水", "隔離外線", "複測日期"]:
+        for claim in ["四十夜", "四十個夜", "偷偷", "放水的人"]:
             self.assertNotIn(claim, sample_text)
-        self.assertIn("帳本可補查", quest["story_step"])
-        self.assertIn("不影響委託交付", quest["description"])
+        self.assertIn("水帳", quest["description"])
+        self.assertIn("讀不讀由你", quest["description"])
 
         ledger = next(row for row in self.docs["events"]["events"] if row["id"] == "story_marsh_ledger")
         discovery = next(
@@ -150,12 +150,11 @@ class ProjectDataTests(unittest.TestCase):
             if row["type"] == "discover" and row["event"] == ledger["id"]
         )
         self.assertTrue(discovery["optional"])
-        self.assertIn("地下避難所", ledger["revelation"])
-        self.assertIn("外圍管線因而被隔離", ledger["revelation"])
-        self.assertNotIn("民用訊號轉送單", quest["description"])
-        self.assertIn("民用訊號轉送單", quest["completion_discovery_text"])
+        self.assertIn("四十夜", ledger["revelation"])
+        self.assertNotIn("聲音往北", quest["description"])
+        self.assertIn("聲音往北", quest["completion_discovery_text"])
 
-        claim_fragments = ["留給避難所", "隔離外線", "沒寫複測日", "沒有複測日期", "複測日期空白"]
+        claim_fragments = ["四十夜", "四十個夜", "關閘之後，有人"]
         optional_ledger_briefings = []
         for npc in self.docs["npcs"]["npcs"]:
             for line in npc.get("story_lines", []):
@@ -165,11 +164,11 @@ class ProjectDataTests(unittest.TestCase):
                 )
                 if discusses_chapter_two:
                     self.assertFalse(any(claim in line["text"] for claim in claim_fragments), line["text"])
-                    if "選讀線索" in line["text"]:
+                    if "水站" in line["text"] and "帳" in line["text"]:
                         optional_ledger_briefings.append(line["text"])
 
-        self.assertTrue(any("可補查外圍支線為何被關" in text for text in optional_ledger_briefings))
-        self.assertTrue(any("沒找到也能交付委託" in text for text in optional_ledger_briefings))
+        self.assertTrue(any("看不看隨你" in text for text in optional_ledger_briefings))
+        self.assertTrue(any("能拿就拿" in text for text in optional_ledger_briefings))
 
     def test_free_order_quest_copy_does_not_assume_prior_optional_discoveries(self):
         quests = {row["id"]: row for row in self.docs["quests"]["quests"]}
@@ -178,11 +177,11 @@ class ProjectDataTests(unittest.TestCase):
         chapter_three_copy = "\n".join([chapter_three["story_step"], chapter_three["description"]])
         chapter_four_copy = "\n".join([chapter_four["story_step"], chapter_four["description"]])
 
-        self.assertNotIn("泵站留下水被送往何處", chapter_three_copy)
-        self.assertNotIn("把處理水留給避難所", chapter_three_copy)
-        self.assertNotIn("並指出當年工廠封門警報的來源", chapter_three_copy)
-        self.assertNotIn("裂隙回波指向舊工廠", chapter_four_copy)
-        self.assertNotIn("留給地下避難所", chapter_four_copy)
+        self.assertNotIn("水站", chapter_three_copy)
+        self.assertNotIn("偷偷放水", chapter_three_copy)
+        self.assertNotIn("警鐘", chapter_three_copy)
+        self.assertNotIn("回聲", chapter_four_copy)
+        self.assertNotIn("水帳", chapter_four_copy)
 
     def test_outer_chapter_debrief_copy_respects_free_order(self):
         quests = {row["id"]: row for row in self.docs["quests"]["quests"]}
@@ -197,13 +196,10 @@ class ProjectDataTests(unittest.TestCase):
             ]
         ] + [outing["return_text"] for outing in chapter_three["campaign_outings"]])
         for stale_claim in [
-            "追查警報來源", "警報來源仍待查證", "警報來源仍在工廠",
-            "需與工廠紀錄交叉核對", "封線者與重開條件，都得跟那裡的命令核對",
-            "裂隙回波可留作後續核對",
+            "下一步去不熄爐", "鐘還沒停", "先去沉鐘沼",
         ]:
             self.assertNotIn(stale_claim, chapter_three_copy)
-        self.assertIn("依 [J] 顯示的下一步", chapter_three["preparation_hint"])
-        self.assertIn("已完成的調查不必重走", chapter_three["preparation_hint"])
+        self.assertIn("[I]", chapter_three["preparation_hint"])
 
         chapter_four_copy = "\n".join([
             chapter_four[field]
@@ -213,12 +209,25 @@ class ProjectDataTests(unittest.TestCase):
             ]
         ] + [outing["return_text"] for outing in chapter_four["campaign_outings"]])
         for stale_claim in [
-            "查都心的戶號吧", "四份外圍委託結案後即可承接檔案委託",
-            "下一步要把受影響住戶從總數還原成名冊",
+            "四樁都交了", "現在就去白塔",
         ]:
             self.assertNotIn(stale_claim, chapter_four_copy)
-        self.assertIn("都心檔案要求前四份外圍主線全部結案", chapter_four["preparation_hint"])
-        self.assertIn("當前接續步驟以 [J] 顯示為準", chapter_four["preparation_hint"])
+        self.assertIn("先把前四樁主線差事都交了", chapter_four["preparation_hint"])
+        self.assertIn("進度看井約 [J]", chapter_four["preparation_hint"])
+
+    def test_every_later_road_is_more_dangerous(self):
+        roads = self.docs["routes"]["routes"]
+        order = ["scrap_highway", "toxic_marsh", "crystal_scar", "old_factory", "ruined_metropolis", "underground_facility"]
+        for field in ("hp", "damage"):
+            values = [roads[road]["threat"][field] for road in order]
+            self.assertEqual(values, sorted(set(values)), field)
+
+    def test_player_text_belongs_to_the_dry_well_world(self):
+        retired = ["R-17", "機體", "維修艙", "停機", "終端", "晶片", "廢鐵", "回收", "廢土", "複測", "都心", "避難所", "撤離", "巴士"]
+        for name in ("quests", "npcs", "events"):
+            text = json.dumps(self.docs[name], ensure_ascii=False)
+            for term in retired:
+                self.assertNotIn(term, text, f"{name}: {term}")
 
     def test_mandatory_story_discovery_is_explicit(self):
         quest = next(

@@ -35,7 +35,14 @@ func _run() -> void:
 	player.global_position = Vector2(400, 400)
 	_check_player_directions(player)
 	_check_motion_timing(player)
+	_check_moving_fire(player)
+	_check_evade_window(player)
 	_check_enemy_directions_and_anticipation(player)
+	_check_elite_and_boss_variety(player)
+	_check_motion_catalogue()
+	_check_player_hurt(player)
+	_check_enemy_stance(player)
+	_check_field_repair()
 	await _check_input_lock_and_dodge(player)
 	await _capture_directional_contact_sheet(player)
 	await _capture_motion_sheet(player)
@@ -63,6 +70,9 @@ func _check_player_directions(player: Node2D) -> void:
 				var last := frames.get_frame_texture("%s_%d" % [action, direction], count - 1)
 				_expect(authored.size() == 8 and count == 3 and first == authored[direction] and last != authored[direction], "%s %s direction %d keeps its facing through three distinct authored motion keys" % [loadout, action, direction])
 	GameState.quick_slots[0] = "pipe_rifle"
+	if player.get("motion_rig") != null:
+		_check_layered_body(player)
+		return
 	for direction in range(8):
 		var vector := Vector2.RIGHT.rotated(float(direction) * PI / 4.0)
 		player.set("last_direction", vector)
@@ -131,6 +141,174 @@ func _check_player_directions(player: Node2D) -> void:
 	player.set("current_animation", "")
 
 
+func _check_moving_fire(player: Node2D) -> void:
+	# Firing while travelling must keep the feet stepping, and walk backwards when aim opposes travel.
+	GameState.equipment["ranged"] = "ranged_smg"
+	player.set("last_direction", Vector2.LEFT)
+	player.set("velocity", Vector2(180, 0))
+	player.set("dodge_timer", 0.0)
+	player.call("_set_timed_state", 2, 0.24)
+	player.call("_update_weapon_overlay")
+	var rig: Node2D = player.get("motion_rig")
+	if rig == null:
+		var seen: Dictionary = {}
+		for step in range(8):
+			player.set("walk_phase", TAU * step / 8.0)
+			player.call("_update_animation")
+			seen[(player.get_node("AnimatedSprite2D") as AnimatedSprite2D).frame] = true
+		_expect(seen.size() >= 3, "moving fire keeps cycling footwork instead of holding one shooting pose")
+		_expect(bool(player.call("_is_backpedalling")), "aiming against travel plays the gait backwards")
+	else:
+		var frames: Dictionary = {}
+		rig.call("snap_to", PI)
+		for step in range(40):
+			rig.call("advance", 1.0 / 60.0, {"family": "rifle", "action": "fire", "progress": fmod(step * 0.12, 1.0), "aim": Vector2.LEFT, "aiming": true, "travel": Vector2(3, 0)})
+			frames[(rig.get_node("Legs") as Sprite2D).region_rect] = true
+		_expect(frames.size() >= 8, "moving fire keeps the leg layer stepping through the gait")
+		_expect(bool(rig.get("backpedal")), "aiming against travel plays the gait backwards")
+	player.set("velocity", Vector2.ZERO)
+	player.set("state", 0)
+	player.set("action_state_timer", 0.0)
+
+
+func _check_evade_window(player: Node2D) -> void:
+	var before := GameState.hp
+	GameState.evading = true
+	GameState.take_damage(12)
+	_expect(GameState.hp == before, "the opening of a dodge avoids damage")
+	GameState.evading = false
+	GameState.take_damage(12)
+	_expect(GameState.hp < before, "damage applies again once the evade window closes")
+	GameState.hp = before
+	player.set("state", 0)
+	player.set("action_state_timer", 0.0)
+
+
+func _check_layered_body(player: Node2D) -> void:
+	var rig: Node2D = player.get("motion_rig")
+	_expect(not (player.get_node("AnimatedSprite2D") as Node2D).visible and not (player.get_node("WeaponOverlay") as Node2D).visible, "the layered body replaces the older whole-body art")
+	for direction in range(32):
+		var aim := Vector2.from_angle(TAU * direction / 32.0)
+		player.set("last_direction", aim)
+		rig.call("ready_shot", aim.angle())
+		var muzzle: Vector2 = player.call("_projectile_spawn_global")
+		var barrel: Vector2 = (rig.get("tip") as Vector2) - (rig.get("hand") as Vector2)
+		_expect(muzzle.distance_to(rig.to_global(rig.get("tip"))) < 0.1, "shot %d leaves the drawn muzzle" % direction)
+		_expect(absf(angle_difference(barrel.angle(), aim.angle())) < 0.42, "barrel %d points along its aim" % direction)
+	rig.call("snap_to", PI * 0.5)
+	for step in range(20):
+		rig.call("advance", 1.0 / 60.0, {"family": "blade", "action": "", "aim": Vector2.DOWN, "aiming": true, "travel": Vector2.ZERO})
+	_expect((rig.get_node("Cape") as Node).get_index() < (rig.get_node("Legs") as Node).get_index(), "the cape hangs behind a body facing the viewer")
+	rig.call("snap_to", -PI * 0.5)
+	for step in range(20):
+		rig.call("advance", 1.0 / 60.0, {"family": "blade", "action": "", "aim": Vector2.UP, "aiming": true, "travel": Vector2.ZERO})
+	_expect((rig.get_node("Cape") as Node).get_index() > (rig.get_node("Upper") as Node).get_index(), "the cape covers a body facing away")
+
+
+func _check_motion_catalogue() -> void:
+	# Every shipped v3 clip must be complete: all facings, all frames, no repeated facing.
+	var MotionAtlas := preload("res://scripts/utils/MotionAtlas.gd")
+	for id: String in ENEMY_IDS:
+		var motion: RefCounted = MotionAtlas.load_motion("res://assets/sprites/enemies/motion_v3/enemies_motion_v3.json", id)
+		if motion == null:
+			continue
+		for clip_id: String in ["idle", "move", "windup", "attack", "hit", "death"]:
+			_expect(motion.has_clip(clip_id), "%s ships the %s clip" % [id, clip_id])
+			if motion.has_clip(clip_id):
+				_expect(_distinct_first_cells(motion.clips[clip_id]["cells"]) == motion.facings, "%s %s has %d distinct facings" % [id, clip_id, motion.facings])
+	var body: RefCounted = MotionAtlas.load_motion("res://assets/sprites/player/motion_v3/r17_motion_v3.json")
+	if body != null:
+		_expect(body.facings == 32, "R-17 motion covers 32 facings")
+		for clip_id: String in body.clips:
+			_expect(_distinct_first_cells(body.clips[clip_id]["cells"]) == 32, "R-17 %s has 32 distinct facings" % clip_id)
+
+
+func _distinct_first_cells(rows: Array) -> int:
+	var seen: Dictionary = {}
+	for row: Array in rows:
+		seen["%s,%s" % [row[0][0], row[0][1]]] = true
+	return seen.size()
+
+
+func _check_player_hurt(player: Node2D) -> void:
+	GameState.reset_new_run(false)
+	player.set("dodge_timer", 0.0)
+	player.set("_knockdown_guard", 0.0)
+	player.set("last_direction", Vector2.RIGHT)
+	GameState.take_damage(10, player.global_position + Vector2(80, 0))
+	_expect(int(player.get("state")) == 7 and (player.get("_hurt_velocity") as Vector2).x < -100.0, "a light blow staggers R-17 away from its source")
+	GameState.take_damage(10, player.global_position + Vector2(-80, 0), true)
+	_expect(int(player.get("state")) == 9 and (player.get("_hurt_velocity") as Vector2).x > 200.0, "a heavy blow knocks R-17 down along its direction")
+	player.call("_melee_attack", false)
+	_expect((player.get("_pending_melee") as Dictionary).is_empty(), "R-17 cannot strike while down")
+	_expect(not bool(player.call("_can_leave_ground")), "R-17 cannot roll before he starts to rise")
+	player.set("action_state_timer", 0.2)
+	_expect(bool(player.call("_can_leave_ground")), "R-17 can roll out of the last part of the rise")
+	player.set("state", 0)
+	player.set("action_state_timer", 0.0)
+	player.set("_hurt_velocity", Vector2.ZERO)
+	player.set("_hit_stop", 0.0)
+	GameState.reset_new_run(false)
+
+
+func _check_enemy_stance(player: Node2D) -> void:
+	var enemy: WastelandEnemy = ENEMY_SCRIPT.new()
+	enemy.setup("rust_brute", DataRegistry.get_enemy("rust_brute"), player)
+	enemy.position = player.position + Vector2(60, 0)
+	add_child(enemy)
+	enemy.max_hp = 1000
+	enemy.hp = 1000
+	enemy.take_damage(40, true)
+	_expect(enemy.broken_timer <= 0.0 and enemy.stance < enemy.max_stance, "blows wear the stance down before it breaks")
+	enemy._begin_attack("contact", Vector2.LEFT)
+	enemy.take_damage(60, true)
+	_expect(enemy.broken_timer > 0.0 and enemy.pending_attack.is_empty(), "a broken stance cancels the attack and opens the enemy")
+	var before := enemy.hp
+	enemy.take_damage(20, true)
+	_expect(before - enemy.hp == 48 and enemy.broken_timer <= 0.0, "one critical strike lands, then the stance closes")
+	enemy.free()
+
+
+func _check_field_repair() -> void:
+	GameState.reset_new_run(false)
+	_expect(GameState.repair_charges() == 0 and not GameState.use_repair(), "field repairs exist only during an expedition")
+	GameState.current_scene_id = "wasteland"
+	GameState.current_route_id = "scrap_highway"
+	GameState.begin_expedition()
+	_expect(GameState.repair_charges() == 3 and not GameState.can_use_repair(), "an expedition starts with three repairs and full armour spends none")
+	GameState.hp = 10
+	_expect(GameState.use_repair() and GameState.hp == 64 and GameState.repair_charges() == 2, "one repair restores 45 percent armour and spends one charge")
+	for index in range(5):
+		GameState.record_enemy_defeated()
+	_expect(GameState.repair_charges() == 3, "five defeats refill one repair up to the limit")
+	var saved := GameState.get_save_data()
+	_expect(GameState.is_save_data_valid(saved), "the saved expedition stays valid with its repair count")
+	(saved["expedition"]["active"] as Dictionary).erase("repair") if saved.has("expedition") else null
+	_expect(GameState.is_save_data_valid(saved), "saves without a repair count remain valid")
+	GameState.reset_new_run(false)
+
+
+func _check_elite_and_boss_variety(player: Node2D) -> void:
+	var data := DataRegistry.get_enemy("scrap_biter")
+	for trait_id: String in ["plated", "hasty", "volatile"]:
+		var enemy: WastelandEnemy = ENEMY_SCRIPT.new()
+		enemy.setup("scrap_biter", data, player)
+		enemy.make_elite(trait_id)
+		_expect(enemy.max_hp > int(data["hp"]) and enemy.enemy_name != String(data["name"]), "%s elite is tougher and named" % trait_id)
+		enemy.free()
+	var boss: WastelandEnemy = ENEMY_SCRIPT.new()
+	boss.setup("waste_titan", DataRegistry.get_enemy("waste_titan"), player)
+	boss.position = player.position + Vector2(60, 0)
+	add_child(boss)
+	boss.make_elite("hasty")
+	_expect(boss.elite_trait.is_empty(), "the boss never takes an elite trait")
+	boss._begin_attack("slam", Vector2.LEFT)
+	_expect(boss.windup_duration >= 0.6, "the ground slam gives a readable warning")
+	boss.take_damage(int(boss.max_hp * 0.6))
+	_expect(boss._enraged, "the boss changes behaviour below half health")
+	boss.free()
+
+
 func _check_enemy_directions_and_anticipation(player: Node2D) -> void:
 	_expect(DataRegistry.enemy_ids().size() == ENEMY_IDS.size(), "all seven gameplay enemy types are covered")
 	for id: String in ENEMY_IDS:
@@ -148,6 +326,9 @@ func _check_enemy_directions_and_anticipation(player: Node2D) -> void:
 			enemy.call("_update_facing", vector)
 			enemy.call("_update_presentation")
 			_expect(enemy.facing_index == direction, "%s selects direction %d" % [id, direction])
+			if enemy._motion != null:
+				_expect(enemy._sprite.region_enabled and enemy._sprite.region_rect.has_area() and not enemy._sprite.flip_h, "%s draws an animated view %d without mirroring" % [id, direction])
+				continue
 			_expect(enemy._directional_frames.size() == 8 and enemy._sprite.texture == enemy._directional_frames[direction] and not enemy._sprite.flip_h, "%s uses authored view %d without mirroring" % [id, direction])
 			if enemy._directional_frames.size() == 8:
 				var texture := enemy._directional_frames[direction] as AtlasTexture
@@ -207,7 +388,15 @@ func _check_motion_timing(player: Node2D) -> void:
 	player.set("action_state_timer", 0.01)
 	player.call("_update_weapon_overlay")
 	var recoil_end := (player.get_node("AnimatedSprite2D") as AnimatedSprite2D).position if is_v2_timing else weapon.position
-	_expect(recoil_end.distance_to(recoil_start) > 0.05 or weapon.position.distance_to(recoil_start) > 3.0, "shot recoil kicks immediately and returns during recovery")
+	var rig: Node2D = player.get("motion_rig")
+	if rig != null:
+		var kicked: Array[Rect2] = []
+		for progress: float in [0.0, 0.9]:
+			rig.call("advance", 1.0 / 60.0, {"family": "rifle", "action": "fire", "progress": progress, "aim": Vector2.RIGHT, "aiming": true, "travel": Vector2.ZERO})
+			kicked.append((rig.get_node("Upper") as Sprite2D).region_rect)
+		_expect(kicked[0] != kicked[1], "shot recoil kicks immediately and returns during recovery")
+	else:
+		_expect(recoil_end.distance_to(recoil_start) > 0.05 or weapon.position.distance_to(recoil_start) > 3.0, "shot recoil kicks immediately and returns during recovery")
 	player.set("attack_timer", 0.07)
 	player.call("_melee_attack", false)
 	_expect(float(player.get("_melee_buffer")) > 0.07, "a slightly early melee input is buffered through cooldown")

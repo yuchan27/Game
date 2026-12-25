@@ -9,6 +9,10 @@ reach the state or use its controls.
 
 ## Evidence baseline / 證據基準
 
+- Current: 2026-12-25 redesign, 77/77 captures and 318/318 checks; see [QA_REPORT.md](QA_REPORT.md).
+  Page names below use the old wording: 背包 is now 行囊, 工坊 鐵匠鋪, 委託 井約, 終端 閘圖, 紀行 六地圖誌.
+  New states: 結局字幕 (`Epilogue.gd`, after the last hand-in is closed), 歸井 banner, 殘影 encounter.
+
 - Latest passing isolated Godot 4.6.3 `visual` profile: run
   `20261025T020943Z-87d60cad`, report
   `C:\Users\wuwu6\AppData\Local\Temp\viewport-wide-to-800-20261025-1010\20261025T020943Z-87d60cad\qa-report.json`.

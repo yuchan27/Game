@@ -148,7 +148,7 @@
     "npc_forge_master": {
       "type": "npc",
       "path": "res://assets/sprites/npcs/forge_master.png",
-      "portrait": "res://assets/sprites/npcs/forge_master_portrait.png",
+      "portrait": "res://assets/sprites/npcs/motion_v3/portrait_forge_master.png",
       "size": [
         56,
         72
@@ -168,7 +168,7 @@
     "npc_scrap_merchant": {
       "type": "npc",
       "path": "res://assets/sprites/npcs/scrap_merchant.png",
-      "portrait": "res://assets/sprites/npcs/scrap_merchant_portrait.png",
+      "portrait": "res://assets/sprites/npcs/motion_v3/portrait_scrap_merchant.png",
       "size": [
         56,
         72
@@ -188,7 +188,7 @@
     "npc_repair_robot": {
       "type": "npc",
       "path": "res://assets/sprites/npcs/repair_robot.png",
-      "portrait": "res://assets/sprites/npcs/repair_robot_portrait.png",
+      "portrait": "res://assets/sprites/npcs/motion_v3/portrait_repair_robot.png",
       "size": [
         56,
         72
@@ -208,7 +208,7 @@
     "npc_wasteland_survivor": {
       "type": "npc",
       "path": "res://assets/sprites/npcs/wasteland_survivor.png",
-      "portrait": "res://assets/sprites/npcs/wasteland_survivor_portrait.png",
+      "portrait": "res://assets/sprites/npcs/motion_v3/portrait_wasteland_survivor.png",
       "size": [
         56,
         72
@@ -228,7 +228,7 @@
     "npc_guild_clerk": {
       "type": "npc",
       "path": "res://assets/sprites/npcs/guild_clerk.png",
-      "portrait": "res://assets/sprites/npcs/guild_clerk_portrait.png",
+      "portrait": "res://assets/sprites/npcs/motion_v3/portrait_guild_clerk.png",
       "size": [
         56,
         72
@@ -248,7 +248,7 @@
     "npc_route_scout": {
       "type": "npc",
       "path": "res://assets/sprites/npcs/route_scout.png",
-      "portrait": "res://assets/sprites/npcs/route_scout_portrait.png",
+      "portrait": "res://assets/sprites/npcs/motion_v3/portrait_route_scout.png",
       "size": [
         56,
         72
@@ -2064,10 +2064,10 @@
     },
     "prop_highway_bus": {
       "type": "prop",
-      "path": "res://assets/world_v4/landmarks/evacuation-bus-v4-01.png",
+      "path": "res://assets/sprites/props/drywell/iron_beast.png",
       "size": [
-        348,
-        232
+        332,
+        262
       ],
       "saved_position_fallback_size": [
         208,
@@ -2075,24 +2075,24 @@
       ],
       "fade_when_occluding": true,
       "collision_footprint": [
-        0.05,
-        0.62,
-        0.91,
-        0.28
+        0.12,
+        0.56,
+        0.84,
+        0.3
       ],
-      "display_name": "廢棄公路巴士",
+      "display_name": "鐵獸殘骸",
       "blocks_movement": true,
       "map_marker": "prop",
       "asset_id": "prop_highway_bus",
       "usage_id": "prop_highway_bus",
       "unique_required": true,
       "minimap_marker": "prop",
-      "source_ref": "built-in image_gen edit 2026-10-23; old original preserved",
+      "source_ref": "docs/art-direction/motion_v3/source/landmarks/iron_beast.py",
       "source_dimensions": [
-        1536,
-        1024
+        332,
+        262
       ],
-      "source_sha256": "10a3c6405ae3c51747605a4b87db505781cf1f273e5151e1d8d45ddfea5e073c",
+      "source_sha256": "287c8d5b19e0682f62159199d08d60433253973aa7592ee81bd94cc370f8dbb2",
       "alpha_cutoff": 0.18,
       "authored_ground_contact": true
     },

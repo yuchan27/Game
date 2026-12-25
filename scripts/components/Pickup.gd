@@ -35,7 +35,7 @@ func _ready() -> void:
 	add_child(collision)
 	sprite = Sprite2D.new()
 	sprite.texture = _item_texture(item_id)
-	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	# Inventory art keeps its original resolution; loose loot uses a small world
 	# glyph, distinct from a full-size terrain object. Pickup reach is unchanged.
 	var longest_edge := maxf(sprite.texture.get_width(), sprite.texture.get_height())
@@ -50,6 +50,9 @@ func _process(delta: float) -> void:
 		sprite.modulate = Color(1.0, 1.0, 1.0, 0.86 + sin(float_phase) * 0.14)
 
 func _item_texture(id: String) -> Texture2D:
+	var art: Texture2D = ASSET_LOADER.item_icon(id)
+	if art != null:
+		return art
 	var resource := DataRegistry.get_resource(id)
 	var equipment := DataRegistry.get_equipment(id)
 	var asset_id := String(resource.get("icon_asset_id", equipment.get("icon_asset_id", "")))

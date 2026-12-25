@@ -1,7 +1,7 @@
 {
   "equipment": {
     "rust_blade": {
-      "name": "鏽蝕回收刀",
+      "name": "鏽蝕長劍",
       "slot": "weapon",
       "attack_mode": "melee",
       "archetype": "knife",
@@ -19,13 +19,13 @@
       "world_drop_asset_id": "player_weapon_rust_blade",
       "weapon_sprite_asset_id": "player_weapon_rust_blade",
       "attack_vfx_id": "slash_rust",
-      "sfx_id": "sfx_melee_slash",
+      "sfx_id": "sword_swing",
       "shake_strength": 0.08,
       "progression": "base",
-      "obtain_hint": "初始裝備（輕快短刃，高攻速與閃避機動）"
+      "obtain_hint": "一開始就在你手裡。輕快，刃口缺了三處。"
     },
     "spark_cutter": {
-      "name": "火花切割斧",
+      "name": "燧火闊刃",
       "slot": "weapon",
       "attack_mode": "melee",
       "archetype": "machete",
@@ -43,13 +43,13 @@
       "world_drop_asset_id": "player_weapon_spark_cutter",
       "weapon_sprite_asset_id": "player_weapon_spark_cutter",
       "attack_vfx_id": "slash_spark",
-      "sfx_id": "sfx_melee_slash",
+      "sfx_id": "sword_swing",
       "shake_strength": 0.12,
       "progression": "craftable",
-      "obtain_hint": "合成台製作：廢鐵 x20 + 污染晶核 x1"
+      "obtain_hint": "鐵匠鋪打造：碎鐵 x20 + 穢晶 x1"
     },
     "melee_sword": {
-      "name": "高頻振刀",
+      "name": "霜紋長劍",
       "slot": "weapon",
       "attack_mode": "melee",
       "archetype": "sword",
@@ -67,10 +67,10 @@
       "world_drop_asset_id": "item_melee_sword",
       "weapon_sprite_asset_id": "player_weapon_melee_sword",
       "attack_vfx_id": "slash_blade",
-      "sfx_id": "sfx_melee_slash",
+      "sfx_id": "sword_swing",
       "shake_strength": 0.11,
       "progression": "craftable",
-      "obtain_hint": "合成台製作：廢鐵 x24 + 異變核心 x1 + 污染晶核 x1"
+      "obtain_hint": "鐵匠鋪打造：碎鐵 x24 + 穢核 x1 + 穢晶 x1"
     },
     "melee_axe": {
       "name": "破甲戰斧",
@@ -91,13 +91,13 @@
       "world_drop_asset_id": "item_melee_axe",
       "weapon_sprite_asset_id": "player_weapon_melee_axe",
       "attack_vfx_id": "slash_heavy",
-      "sfx_id": "sfx_melee_heavy",
+      "sfx_id": "hammer_swing",
       "shake_strength": 0.16,
       "progression": "craftable",
-      "obtain_hint": "合成台製作：廢鐵 x28 + 異變核心 x2"
+      "obtain_hint": "鐵匠鋪打造：碎鐵 x28 + 穢核 x2"
     },
     "breaker_hammer": {
-      "name": "重型拆解槌",
+      "name": "裂閘重鎚",
       "slot": "weapon",
       "attack_mode": "melee",
       "archetype": "hammer",
@@ -115,13 +115,13 @@
       "world_drop_asset_id": "player_weapon_breaker_hammer",
       "weapon_sprite_asset_id": "player_weapon_breaker_hammer",
       "attack_vfx_id": "slam_spark",
-      "sfx_id": "sfx_melee_heavy",
+      "sfx_id": "hammer_swing",
       "shake_strength": 0.22,
       "progression": "guild_reward",
-      "obtain_hint": "公會任務獎勵：舊工廠核心討伐"
+      "obtain_hint": "差事酬勞：不熄爐"
     },
     "pipe_rifle": {
-      "name": "管線釘槍",
+      "name": "管閘弩",
       "slot": "ranged",
       "attack_mode": "ranged",
       "archetype": "rifle",
@@ -140,13 +140,13 @@
       "world_drop_asset_id": "player_weapon_pipe_rifle",
       "weapon_sprite_asset_id": "player_weapon_pipe_rifle",
       "attack_vfx_id": "muzzle_pipe",
-      "sfx_id": "shoot",
+      "sfx_id": "crossbow",
       "shake_strength": 0.06,
       "progression": "base",
-      "obtain_hint": "初始裝備（穩定中距離連射）"
+      "obtain_hint": "一開始就背在身上。中距離，穩定。"
     },
     "ranged_pistol": {
-      "name": "廢土制式手槍",
+      "name": "輕手弩",
       "slot": "ranged",
       "attack_mode": "ranged",
       "archetype": "pistol",
@@ -165,13 +165,13 @@
       "world_drop_asset_id": "item_ranged_pistol",
       "weapon_sprite_asset_id": "player_weapon_ranged_pistol",
       "attack_vfx_id": "muzzle_pipe",
-      "sfx_id": "sfx_shoot_pistol",
+      "sfx_id": "crossbow",
       "shake_strength": 0.06,
       "progression": "craftable",
-      "obtain_hint": "改裝站製作：廢鐵 x16 + 異變核心 x1"
+      "obtain_hint": "改裝臺製作：碎鐵 x16 + 穢核 x1"
     },
     "ranged_smg": {
-      "name": "廢鐵衝鋒槍",
+      "name": "連發弩",
       "slot": "ranged",
       "attack_mode": "ranged",
       "archetype": "smg",
@@ -190,13 +190,13 @@
       "world_drop_asset_id": "item_ranged_smg",
       "weapon_sprite_asset_id": "player_weapon_ranged_smg",
       "attack_vfx_id": "muzzle_pipe",
-      "sfx_id": "sfx_shoot_smg",
+      "sfx_id": "crossbow",
       "shake_strength": 0.05,
       "progression": "craftable",
-      "obtain_hint": "改裝站製作：廢鐵 x22 + 污染晶核 x1"
+      "obtain_hint": "改裝臺製作：碎鐵 x22 + 穢晶 x1"
     },
     "ranged_shotgun": {
-      "name": "雙管散彈槍",
+      "name": "雙管火門銃",
       "slot": "ranged",
       "attack_mode": "ranged",
       "archetype": "shotgun",
@@ -215,13 +215,13 @@
       "world_drop_asset_id": "item_ranged_shotgun",
       "weapon_sprite_asset_id": "player_weapon_ranged_shotgun",
       "attack_vfx_id": "muzzle_shotgun",
-      "sfx_id": "sfx_shoot_shotgun",
+      "sfx_id": "handgonne",
       "shake_strength": 0.16,
       "progression": "craftable",
-      "obtain_hint": "改裝站製作：廢鐵 x24 + 異變核心 x1 + 污染晶核 x1"
+      "obtain_hint": "改裝臺製作：碎鐵 x24 + 穢核 x1 + 穢晶 x1"
     },
     "ranged_revolver": {
-      "name": "荒原重型左輪",
+      "name": "轉輪火銃",
       "slot": "ranged",
       "attack_mode": "ranged",
       "archetype": "revolver",
@@ -240,13 +240,13 @@
       "world_drop_asset_id": "item_ranged_revolver",
       "weapon_sprite_asset_id": "player_weapon_ranged_revolver",
       "attack_vfx_id": "muzzle_heavy",
-      "sfx_id": "sfx_shoot_pistol",
+      "sfx_id": "handgonne",
       "shake_strength": 0.13,
       "progression": "craftable",
-      "obtain_hint": "改裝站製作：廢鐵 x26 + 異變核心 x2"
+      "obtain_hint": "改裝臺製作：碎鐵 x26 + 穢核 x2"
     },
     "ranged_crossbow": {
-      "name": "穿甲連弩",
+      "name": "穿甲重弩",
       "slot": "ranged",
       "attack_mode": "ranged",
       "archetype": "crossbow",
@@ -265,13 +265,13 @@
       "world_drop_asset_id": "item_ranged_crossbow",
       "weapon_sprite_asset_id": "player_weapon_ranged_crossbow",
       "attack_vfx_id": "muzzle_coil",
-      "sfx_id": "sfx_shoot_coil",
+      "sfx_id": "crossbow",
       "shake_strength": 0.08,
       "progression": "craftable",
-      "obtain_hint": "改裝站製作：廢鐵 x24 + 污染晶核 x2"
+      "obtain_hint": "改裝臺製作：碎鐵 x24 + 穢晶 x2"
     },
     "coil_launcher": {
-      "name": "線圈步槍",
+      "name": "雷紋長銃",
       "slot": "ranged",
       "attack_mode": "ranged",
       "archetype": "sniper",
@@ -290,13 +290,13 @@
       "world_drop_asset_id": "player_weapon_coil_launcher",
       "weapon_sprite_asset_id": "player_weapon_coil_launcher",
       "attack_vfx_id": "muzzle_coil",
-      "sfx_id": "sfx_shoot_coil",
+      "sfx_id": "coil",
       "shake_strength": 0.12,
       "progression": "craftable",
-      "obtain_hint": "改裝站製作：廢鐵 x28 + 異變核心 x2"
+      "obtain_hint": "改裝臺製作：碎鐵 x28 + 穢核 x2"
     },
     "acid_sprayer": {
-      "name": "酸蝕噴射器",
+      "name": "蝕液噴筒",
       "slot": "ranged",
       "attack_mode": "ranged",
       "archetype": "chemical",
@@ -315,13 +315,13 @@
       "world_drop_asset_id": "player_weapon_acid_sprayer",
       "weapon_sprite_asset_id": "player_weapon_acid_sprayer",
       "attack_vfx_id": "acid_spray",
-      "sfx_id": "sfx_shoot_coil",
+      "sfx_id": "acid",
       "shake_strength": 0.09,
       "progression": "guild_reward",
-      "obtain_hint": "公會任務獎勵：工廠外圍破壞任務"
+      "obtain_hint": "差事酬勞：爐外斷鏈"
     },
     "ranged_explosive": {
-      "name": "榴彈發射器",
+      "name": "擲火臼銃",
       "slot": "ranged",
       "attack_mode": "ranged",
       "archetype": "explosive",
@@ -340,13 +340,13 @@
       "world_drop_asset_id": "item_ranged_explosive",
       "weapon_sprite_asset_id": "player_weapon_ranged_explosive",
       "attack_vfx_id": "muzzle_explosive",
-      "sfx_id": "sfx_shoot_shotgun",
+      "sfx_id": "mortar",
       "shake_strength": 0.22,
       "progression": "craftable",
-      "obtain_hint": "改裝站製作：廢鐵 x34 + 異變核心 x2 + 污染晶核 x2"
+      "obtain_hint": "改裝臺製作：碎鐵 x34 + 穢核 x2 + 穢晶 x2"
     },
     "patched_armor": {
-      "name": "初階護甲",
+      "name": "井工皮甲",
       "slot": "armor",
       "attack_mode": "passive",
       "cooldown": 0.0,
@@ -360,10 +360,10 @@
       "sfx_id": "ui",
       "shake_strength": 0.0,
       "progression": "base",
-      "obtain_hint": "初始裝備；也可用合成台修補：廢鐵 x12"
+      "obtain_hint": "一開始就穿在身上；也可在鐵匠鋪修補：碎鐵 x12"
     },
     "light_reinforced_armor": {
-      "name": "初階改良護甲",
+      "name": "鐵片皮甲",
       "slot": "armor",
       "attack_mode": "passive",
       "cooldown": 0.0,
@@ -377,10 +377,10 @@
       "sfx_id": "ui",
       "shake_strength": 0.0,
       "progression": "craftable",
-      "obtain_hint": "合成台製作：廢鐵 x18 + 污染晶核 x1"
+      "obtain_hint": "鐵匠鋪打造：碎鐵 x18 + 穢晶 x1"
     },
     "crystal_guard": {
-      "name": "中階護甲",
+      "name": "晶鱗甲",
       "slot": "armor",
       "attack_mode": "passive",
       "cooldown": 0.0,
@@ -394,10 +394,10 @@
       "sfx_id": "ui",
       "shake_strength": 0.0,
       "progression": "craftable",
-      "obtain_hint": "合成台製作：廢鐵 x26 + 污染晶核 x2"
+      "obtain_hint": "鐵匠鋪打造：碎鐵 x26 + 穢晶 x2"
     },
     "hazard_armor": {
-      "name": "中階防護甲",
+      "name": "避穢長袍甲",
       "slot": "armor",
       "attack_mode": "passive",
       "cooldown": 0.0,
@@ -411,10 +411,10 @@
       "sfx_id": "ui",
       "shake_strength": 0.0,
       "progression": "guild_reward",
-      "obtain_hint": "公會任務獎勵：紫晶裂隙偵查"
+      "obtain_hint": "差事酬勞：裂谷回聲"
     },
     "industrial_exoshell": {
-      "name": "高階外骨架",
+      "name": "爐鑄重甲",
       "slot": "armor",
       "attack_mode": "passive",
       "cooldown": 0.0,
@@ -428,10 +428,10 @@
       "sfx_id": "ui",
       "shake_strength": 0.0,
       "progression": "guild_reward",
-      "obtain_hint": "公會任務獎勵：舊工廠核心討伐"
+      "obtain_hint": "差事酬勞：不熄爐"
     },
     "core_power_armor": {
-      "name": "高階核心裝甲",
+      "name": "守閘騎士甲",
       "slot": "armor",
       "attack_mode": "passive",
       "cooldown": 0.0,
@@ -445,10 +445,10 @@
       "sfx_id": "ui",
       "shake_strength": 0.0,
       "progression": "guild_reward",
-      "obtain_hint": "公會任務獎勵：工廠外圍破壞任務"
+      "obtain_hint": "差事酬勞：爐外斷鏈"
     },
     "recycler_glove": {
-      "name": "回收商手套",
+      "name": "拾荒鉤手",
       "slot": "tool",
       "attack_mode": "tool",
       "cooldown": 0.0,
@@ -464,10 +464,10 @@
       "sfx_id": "interact",
       "shake_strength": 0.02,
       "progression": "base",
-      "obtain_hint": "初始工具；用來掃描、拾荒與回收定位"
+      "obtain_hint": "一開始就有。用來翻找、撬開與拾取。"
     },
     "magnet_breaker": {
-      "name": "磁吸拆解器",
+      "name": "磁石鉗",
       "slot": "tool",
       "attack_mode": "tool",
       "cooldown": 0.0,
@@ -483,10 +483,10 @@
       "sfx_id": "interact",
       "shake_strength": 0.04,
       "progression": "guild_reward",
-      "obtain_hint": "公會任務獎勵：排水站救援訊號"
+      "obtain_hint": "差事酬勞：沼中燈火"
     },
     "terminal_controller": {
-      "name": "終端操作器",
+      "name": "閘鑰",
       "slot": "tool",
       "attack_mode": "tool",
       "cooldown": 0.0,
@@ -502,72 +502,72 @@
       "sfx_id": "interact",
       "shake_strength": 0.02,
       "progression": "core",
-      "obtain_hint": "工坊合成；荒野出擊可用 T 查閱路線情報，回村莊或公會補給"
+      "obtain_hint": "鐵匠鋪打造。出征時按 T 展開閘圖，查看路上的情形。"
     }
   },
   "resources": {
     "scrap": {
-      "name": "廢鐵",
+      "name": "碎鐵",
       "stack": 999,
       "icon_asset_id": "item_scrap",
       "world_drop_asset_id": "item_scrap"
     },
     "ammo": {
-      "name": "彈藥",
+      "name": "矢彈",
       "stack": 200,
       "icon_asset_id": "item_ammo",
       "world_drop_asset_id": "item_ammo"
     },
     "mutant_core": {
-      "name": "異變核心",
+      "name": "穢核",
       "stack": 99,
       "icon_asset_id": "item_mutant_core",
       "world_drop_asset_id": "item_mutant_core"
     },
     "bio_crystal": {
-      "name": "污染晶核",
+      "name": "穢晶",
       "stack": 99,
       "icon_asset_id": "item_bio_crystal",
       "world_drop_asset_id": "item_bio_crystal"
     },
     "alloy_plate": {
-      "name": "高密合金板",
+      "name": "鍛鋼板",
       "stack": 99,
       "icon_asset_id": "item_alloy_plate",
       "world_drop_asset_id": "item_alloy_plate"
     },
     "broken_coil": {
-      "name": "超導線圈",
+      "name": "舊銅圈",
       "stack": 99,
       "icon_asset_id": "item_broken_coil",
       "world_drop_asset_id": "item_broken_coil"
     },
     "mutant_herb": {
-      "name": "變異藥草",
+      "name": "苦艾",
       "stack": 99,
       "icon_asset_id": "item_mutant_herb",
       "world_drop_asset_id": "item_mutant_herb"
     },
     "acid_sac": {
-      "name": "腐蝕酸液囊",
+      "name": "蝕囊",
       "stack": 99,
       "icon_asset_id": "item_acid_sac",
       "world_drop_asset_id": "item_acid_sac"
     },
     "amethyst_gem": {
-      "name": "共鳴紫晶原石",
+      "name": "響石",
       "stack": 99,
       "icon_asset_id": "item_amethyst_gem",
       "world_drop_asset_id": "item_amethyst_gem"
     },
     "precision_chip": {
-      "name": "軍用精密晶片",
+      "name": "古鑰片",
       "stack": 99,
       "icon_asset_id": "item_precision_chip",
       "world_drop_asset_id": "item_precision_chip"
     },
     "dynamo_core": {
-      "name": "重型動力核心",
+      "name": "爐心",
       "stack": 99,
       "icon_asset_id": "item_dynamo_core",
       "world_drop_asset_id": "item_dynamo_core"

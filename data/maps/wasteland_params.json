@@ -11,8 +11,8 @@
   "boss_enabled": true,
   "boss_spawn_after_defeats": 40,
   "adventure_zones": [
-    "廢鐵公路",
-    "毒沼邊界",
-    "晶化裂隙"
+    "折旗古道",
+    "沉鐘沼",
+    "紫晶裂谷"
   ]
 }

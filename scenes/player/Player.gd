@@ -10,9 +10,33 @@ const PREFER_SPLIT_FRAME_FILES := true
 const SPRINT_SPEED_MULTIPLIER := 1.4
 const SPRINT_EP_PER_SECOND := 10.0
 const EP_REGEN_PER_SECOND := 4.0
-const DODGE_DURATION := 0.16
+const GameSettings := preload("res://scripts/utils/GameSettings.gd")
+const AFTER_IMAGE := preload("res://scripts/components/AfterImage.gd")
+const MOTION_RIG_SCRIPT := preload("res://scripts/components/PlayerMotionRig.gd")
+const DODGE_DURATION := 0.26
+const DODGE_SPEED := 2.55
+const DODGE_EVADE_TIME := 0.20
+const GROUND_ACCELERATION := 2600.0
+const GROUND_BRAKING := 3400.0
+const STANCE_HOLD := 0.45
+const HIT_STOP_LIGHT := 0.05
+const HIT_STOP_HEAVY := 0.085
+const CAMERA_LOOK_AHEAD := 46.0
+const CHEST_OFFSET := Vector2(0, -50)
+const CORNER_ASSIST_REACH := 26.0
+const REPAIR_TIME := 0.70
+const HIT_TIME := 0.32
+const HIT_PUSH := 210.0
+const KNOCKDOWN_TIME := 1.15
+const KNOCKDOWN_PUSH := 430.0
+const KNOCKDOWN_RISE := 0.58 # Fraction of the clip after which R-17 is getting up.
+const KNOCKDOWN_GUARD := 5.0 # Being thrown twice in a row is never the lesson.
+const HIT_EFFECT := preload("res://scripts/components/HitEffect.gd")
 const STRIDE_DISTANCE := 112.0
 const MELEE_WINDUP := 0.16
+const EXECUTION_TIME := 0.92
+const EXECUTION_IMPACT := 0.38 # The two-handed thrust lands on frame 5 of 14.
+const EXECUTION_REACH := 44.0
 const INPUT_BUFFER_DURATION := 0.12
 const SALVAGE_SCAN_RADIUS := 520.0
 const SALVAGE_SCAN_MAX_TARGETS := 6
@@ -22,7 +46,7 @@ const PRESENTATION_PATHS := ["res://data/art/r17_presentation_v2.json", "res://d
 
 @export var move_speed: float = 180.0
 
-enum PlayerState { IDLE, WALK, SHOOT, DRAW_SWORD, SLASH, SWAP_TOOL, INTERACT, HIT, DEAD }
+enum PlayerState { IDLE, WALK, SHOOT, DRAW_SWORD, SLASH, SWAP_TOOL, INTERACT, HIT, DEAD, KNOCKDOWN }
 
 var state := PlayerState.IDLE
 var last_direction := Vector2.RIGHT
@@ -71,6 +95,21 @@ var _presentation_poses: Dictionary = {}
 var _presentation_materials: Dictionary = {}
 var _presentation_action_extras: Dictionary = {}
 var _presentation_action_angles: Dictionary = {}
+var motion_rig: MOTION_RIG_SCRIPT
+var _rig_position := Vector2.ZERO
+var _stance_timer := 0.0
+var _hit_stop := 0.0
+var _camera_lead := Vector2.ZERO
+var _is_sprinting := false
+var _strike_landed := false
+var _ghost_timer := 0.0
+var _repair_timer := 0.0
+var _executing := false
+var burdened := false # Set by a carry errand: no sprint, costly dodge, slower stride.
+var _hurt_velocity := Vector2.ZERO
+var _hurt_direction := Vector2.ZERO
+var _knockdown_guard := 0.0
+var _wear_timer := 0.0
 
 @onready var sprite: AnimatedSprite2D = $AnimatedSprite2D
 @onready var camera: Camera2D = $Camera2D
@@ -79,12 +118,15 @@ var _presentation_action_angles: Dictionary = {}
 func _ready() -> void:
 	add_to_group("player")
 	add_to_group("map_player")
-	set_meta("map_label", "R-17")
+	set_meta("map_label", "你")
 	set_meta("map_marker", "player")
 	_align_collision_to_feet()
 
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	sprite_base_position = sprite.position
+	# Pose scale and offset change with the texture in the same instant. Interpolating them drew
+	# one oversized and one tiny frame at every action change; the body itself stays smooth.
+	sprite.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_create_ground_shadow()
 
 	weapon_sprite = Sprite2D.new()
@@ -94,7 +136,19 @@ func _ready() -> void:
 	weapon_sprite.centered = true
 	weapon_sprite.offset = Vector2(26, 0)
 	weapon_sprite.visible = false
+	weapon_sprite.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(weapon_sprite)
+
+	motion_rig = MOTION_RIG_SCRIPT.new()
+	motion_rig.name = "MotionRig"
+	motion_rig.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(motion_rig)
+	if motion_rig.setup():
+		motion_rig.snap_to(last_direction.angle())
+	else:
+		motion_rig.queue_free()
+		motion_rig = null
+	_rig_position = global_position
 
 	camera_base_offset = camera.offset
 
@@ -124,6 +178,10 @@ func _create_ground_shadow() -> void:
 	add_child(ground_shadow)
 
 
+func _exit_tree() -> void:
+	GameState.evading = false
+
+
 func _align_collision_to_feet() -> void:
 	var collision := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if collision == null or not (collision.shape is CapsuleShape2D):
@@ -142,12 +200,25 @@ func _physics_process(delta: float) -> void:
 	attack_timer = max(0.0, attack_timer - delta)
 	_salvage_scan_timer = maxf(0.0, _salvage_scan_timer - delta)
 	ranged_timer = max(0.0, ranged_timer - delta)
-	action_state_timer = max(0.0, action_state_timer - delta)
+	# Contact freezes the swing for a few frames; input and cooldowns keep running.
+	var frozen := _hit_stop > 0.0
+	_hit_stop = maxf(0.0, _hit_stop - delta)
+	if not frozen:
+		action_state_timer = max(0.0, action_state_timer - delta)
 	dodge_timer = max(0.0, dodge_timer - delta)
+	_stance_timer = maxf(0.0, _stance_timer - delta)
+	_knockdown_guard = maxf(0.0, _knockdown_guard - delta)
+	_hurt_velocity = _hurt_velocity.move_toward(Vector2.ZERO, (900.0 if state == PlayerState.KNOCKDOWN else 1500.0) * delta)
+	# Nothing strikes a body that is already down, nor the first instant of standing up.
+	GameState.evading = dodge_timer > DODGE_DURATION - DODGE_EVADE_TIME or state == PlayerState.KNOCKDOWN or _executing
+	_shed_sparks(delta)
 	dodge_cooldown = max(0.0, dodge_cooldown - delta)
 	slash_combo_reset_timer = max(0.0, slash_combo_reset_timer - delta)
 	if slash_combo_reset_timer <= 0.0:
 		slash_combo_step = 0
+
+	if _executing and (state != PlayerState.SLASH or action_state_timer <= 0.0):
+		_executing = false
 
 	var input_direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var gameplay_input_blocked := _is_gameplay_input_blocked()
@@ -155,17 +226,22 @@ func _physics_process(delta: float) -> void:
 		input_direction = Vector2.ZERO
 		# A modal can open in the middle of a dodge; its input lock stops the impulse too.
 		dodge_timer = 0.0
+		GameState.evading = false
 		_pending_melee.clear()
 		_melee_buffer = 0.0
 
 	if state == PlayerState.DEAD:
 		velocity = Vector2.ZERO
+		GameState.evading = false
 		_update_weapon_overlay()
 		move_and_slide()
 		_update_camera_shake(delta)
 		_update_animation()
+		_advance_motion_rig(delta)
 		return
 
+	if state == PlayerState.KNOCKDOWN and action_state_timer <= 0.0:
+		state = PlayerState.IDLE
 	if dodge_timer > 0.0:
 		last_direction = dodge_direction
 	elif not _is_action_state_locked():
@@ -173,47 +249,79 @@ func _physics_process(delta: float) -> void:
 	elif input_direction.length() > 0.05 and not (state in [PlayerState.SHOOT, PlayerState.SLASH, PlayerState.DRAW_SWORD]):
 		last_direction = input_direction.normalized()
 	var aiming_ranged := state == PlayerState.SHOOT or (GameState.active_attack_mode() == "ranged" and Input.is_action_pressed("primary_attack")) or Input.is_action_pressed("attack_ranged")
-	if aiming_ranged and state not in [PlayerState.SLASH, PlayerState.DRAW_SWORD, PlayerState.HIT] and dodge_timer <= 0.0 and not gameplay_input_blocked:
+	if aiming_ranged and state not in [PlayerState.SLASH, PlayerState.DRAW_SWORD, PlayerState.HIT, PlayerState.KNOCKDOWN] and dodge_timer <= 0.0 and not gameplay_input_blocked:
 		# Strafing remains independent of aiming between shots.
 		last_direction = _aim_direction()
 
 	var speed_bonus: int = GameState.get_stat_bonus("speed")
 	var current_speed: float = max(80.0, move_speed + float(speed_bonus))
-	if not gameplay_input_blocked and Input.is_action_just_pressed("dash") and input_direction.length() > 0.05 and dodge_cooldown <= 0.0 and GameState.ep >= 6:
+	if not gameplay_input_blocked and Input.is_action_just_pressed("dash") and input_direction.length() > 0.05 and dodge_cooldown <= 0.0 and GameState.ep >= _dodge_cost() and _can_leave_ground():
+		if state == PlayerState.KNOCKDOWN:
+			state = PlayerState.WALK
+			action_state_timer = 0.0
+		_hurt_velocity = Vector2.ZERO
 		dodge_timer = DODGE_DURATION
 		dodge_cooldown = 0.52
 		dodge_direction = input_direction.normalized()
 		_pending_melee.clear()
 		last_direction = dodge_direction
 		_add_step_mark(true)
-		GameState.ep = max(0, GameState.ep - 6)
+		GameState.ep = max(0, GameState.ep - _dodge_cost())
 		GameState.stats_changed.emit()
 		AudioManager.play_sfx("sfx_player_dodge")
 		if GameState.has_effective_perk("dodge_blast"):
 			_trigger_dodge_blast(global_position)
-	var is_sprinting: bool = dodge_timer <= 0.0 and _consume_sprint_energy(input_direction, delta)
+	var is_sprinting: bool = dodge_timer <= 0.0 and not burdened and _consume_sprint_energy(input_direction, delta)
+	_is_sprinting = is_sprinting
 	if dodge_timer > 0.0:
-		velocity = dodge_direction * (current_speed * 2.15)
+		# Fast launch, short settle: the exit speed blends back into a run.
+		_ghost_timer -= delta
+		if _ghost_timer <= 0.0:
+			_ghost_timer = 0.045
+			AFTER_IMAGE.leave(self, motion_rig.get_children() if motion_rig != null else [sprite])
+		velocity = dodge_direction * current_speed * lerpf(1.25, DODGE_SPEED, sqrt(dodge_timer / DODGE_DURATION))
+	elif state == PlayerState.KNOCKDOWN:
+		velocity = _hurt_velocity
+	elif gameplay_input_blocked:
+		velocity = Vector2.ZERO
 	else:
 		if is_sprinting:
 			current_speed *= SPRINT_SPEED_MULTIPLIER
 		else:
 			_regenerate_ep(delta)
-		velocity = input_direction * current_speed
+		if burdened:
+			current_speed *= 0.9
+		if _repair_timer > 0.0:
+			current_speed *= 0.55
+		if state in [PlayerState.SLASH, PlayerState.DRAW_SWORD]:
+			# Commit weight into the wind-up, then release back to full speed.
+			current_speed *= 0.86 if _strike_landed else 0.62
+		if _executing:
+			current_speed = 0.0
+		var target_velocity := input_direction * current_speed
+		velocity = velocity.move_toward(target_velocity, (GROUND_ACCELERATION if input_direction.length() > 0.05 else GROUND_BRAKING) * delta)
+		if state == PlayerState.HIT:
+			velocity = velocity * 0.45 + _hurt_velocity
+		if frozen:
+			velocity *= 0.35
+	var wanted := velocity
 	move_and_slide()
+	if dodge_timer <= 0.0 and wanted.length() > 40.0 and velocity.length() < wanted.length() * 0.3:
+		_slip_around_corner(wanted)
 	if dodge_timer <= 0.0 and velocity.length() > 20.0:
-		walk_phase = fposmod(walk_phase + velocity.length() * delta * TAU / STRIDE_DISTANCE, TAU)
-	_advance_melee(delta)
+		walk_phase = fposmod(walk_phase + velocity.length() * delta * TAU / STRIDE_DISTANCE * (-1.0 if _is_backpedalling() else 1.0), TAU)
+	if not frozen:
+		_advance_melee(delta)
 	_melee_buffer = maxf(0.0, _melee_buffer - delta)
 	if _melee_buffer > 0.0 and attack_timer <= 0.0 and not gameplay_input_blocked:
 		_melee_attack(_buffer_mouse_aim)
 
-	if state == PlayerState.WALK and velocity.length() > 20.0:
+	if _is_striding() and state != PlayerState.HIT:
 		footstep_timer += delta
 		var interval := 0.22 if is_sprinting else 0.32
 		if footstep_timer >= interval:
 			footstep_timer = 0.0
-			AudioManager.play_sfx("footstep_dust")
+			AudioManager.play_sfx(_footstep_sound())
 			_add_step_mark()
 	else:
 		footstep_timer = 0.0
@@ -235,17 +343,19 @@ func _physics_process(delta: float) -> void:
 	if not gameplay_input_blocked and (Input.is_action_just_pressed("attack_ranged") or Input.is_action_pressed("attack_ranged")):
 		_ranged_attack()
 
-	if not gameplay_input_blocked and Input.is_action_just_pressed("swap_weapon"):
+	_advance_repair(delta, gameplay_input_blocked)
+
+	if not gameplay_input_blocked and state != PlayerState.KNOCKDOWN and Input.is_action_just_pressed("swap_weapon"):
 		_set_timed_state(PlayerState.SWAP_TOOL, 0.22)
 		AudioManager.play_sfx("ui")
 		GameState.use_next_quick_slot()
 
 	for slot_index in range(4):
-		if not gameplay_input_blocked and Input.is_action_just_pressed("quick_slot_%d" % [slot_index + 1]):
+		if not gameplay_input_blocked and state != PlayerState.KNOCKDOWN and Input.is_action_just_pressed("quick_slot_%d" % [slot_index + 1]):
 			_set_timed_state(PlayerState.SWAP_TOOL, 0.22)
 			GameState.use_quick_slot(slot_index)
 
-	if Input.is_action_just_pressed("interact"):
+	if Input.is_action_just_pressed("interact") and state != PlayerState.KNOCKDOWN:
 		_set_timed_state(PlayerState.INTERACT, 0.18)
 		_interact_with_nearest_target(gameplay_input_blocked)
 
@@ -258,6 +368,89 @@ func _physics_process(delta: float) -> void:
 	_update_weapon_overlay()
 	_update_camera_shake(delta)
 	_update_animation()
+	_advance_motion_rig(delta)
+
+
+func _advance_motion_rig(delta: float) -> void:
+	var travel := global_position - _rig_position
+	_rig_position = global_position
+	if motion_rig == null:
+		return
+	if travel.length() > 60.0:
+		travel = Vector2.ZERO # Spawn placement or a world clamp is not a stride.
+	var action := ""
+	var progress := clampf(1.0 - action_state_timer / maxf(0.05, action_state_duration), 0.0, 0.9999)
+	if state == PlayerState.DEAD:
+		action = "dead"
+	elif _executing:
+		action = "critical"
+	elif _repair_timer > 0.0:
+		action = "heal"
+		progress = clampf(1.0 - _repair_timer / REPAIR_TIME, 0.0, 0.9999)
+	elif state == PlayerState.KNOCKDOWN:
+		action = "knockdown"
+	elif dodge_timer > 0.0:
+		action = "dodge"
+		progress = clampf(1.0 - dodge_timer / DODGE_DURATION, 0.0, 0.9999)
+	elif _is_action_state_locked():
+		action = {PlayerState.SHOOT: "fire", PlayerState.SLASH: "slash_a", PlayerState.DRAW_SWORD: "slash_b", PlayerState.INTERACT: "interact", PlayerState.SWAP_TOOL: "interact", PlayerState.HIT: "hit_back" if _hurt_direction.dot(last_direction) > 0.35 else "hit"}.get(state, "")
+	var striking := state in [PlayerState.SLASH, PlayerState.DRAW_SWORD]
+	var aiming := striking or state in [PlayerState.SHOOT, PlayerState.HIT] or _stance_timer > 0.0
+	var aim := last_direction
+	if aiming and not striking and state not in [PlayerState.SHOOT, PlayerState.HIT] and not _is_gameplay_input_blocked():
+		aim = _aim_direction()
+	motion_rig.modulate = Color.WHITE.lerp(Color(1.0, 0.52, 0.38), clampf(_hit_flash_timer / 0.14, 0.0, 1.0))
+	motion_rig.advance(delta, {"weapon": _held_weapon_id(), "family": current_loadout_id, "action": action, "progress": progress, "aim": aim, "aiming": aiming, "travel": travel, "sprinting": _is_sprinting, "recoil": pow(1.0 - progress, 3.0) if action == "fire" else 0.0, "strain": clampf((0.35 - float(GameState.hp) / maxf(1.0, GameState.get_max_hp())) / 0.35, 0.0, 1.0)})
+
+
+func _footstep_sound() -> String:
+	if GameState.current_scene_id != "wasteland":
+		return "footstep_dust"
+	return {"toxic_marsh": "footstep_marsh", "old_factory": "footstep_metal", "underground_facility": "footstep_metal"}.get(GameState.current_route_id, "footstep_dust")
+
+
+## The one item the knight is actually holding right now.
+func _held_weapon_id() -> String:
+	var active := GameState.active_attack_item_id()
+	var mode := String(DataRegistry.get_equipment(active).get("attack_mode", ""))
+	if current_loadout_id == "rifle":
+		return active if mode == "ranged" else String(GameState.equipment.get("ranged", "pipe_rifle"))
+	return active if mode == "melee" else String(GameState.equipment.get("weapon", "rust_blade"))
+
+
+# Drinking takes a moment. Being hit, dodging or attacking cancels it without spending it.
+func _advance_repair(delta: float, blocked: bool) -> void:
+	if _repair_timer > 0.0:
+		if blocked or dodge_timer > 0.0 or state in [PlayerState.HIT, PlayerState.SLASH, PlayerState.DRAW_SWORD, PlayerState.SHOOT, PlayerState.DEAD]:
+			_repair_timer = 0.0
+			return
+		_repair_timer -= delta
+		if _repair_timer <= 0.0 and GameState.use_repair():
+			AudioManager.play_sfx("upgrade_pick")
+			_spawn_attack_flash("scan_pulse", 0.9)
+		return
+	if blocked or not Input.is_action_just_pressed("field_repair") or _is_action_state_locked():
+		return
+	if GameState.can_use_repair():
+		_repair_timer = REPAIR_TIME
+		_set_timed_state(PlayerState.INTERACT, REPAIR_TIME)
+		AudioManager.play_sfx("drink")
+	elif GameState.current_scene_id == "wasteland" and GameState.repair_charges() == 0:
+		GameState.notify("井水瓶空了。擊倒怪物能再接滿。")
+
+
+# Walking straight into the edge of a prop slides past it when a small sidestep would clear it.
+func _slip_around_corner(wanted: Vector2) -> void:
+	var forward := wanted.normalized() * 6.0
+	var side := wanted.normalized().orthogonal()
+	for reach: float in [8.0, 17.0, CORNER_ASSIST_REACH]:
+		for direction: float in [1.0, -1.0]:
+			var step := side * reach * direction
+			if test_move(global_transform, step) or test_move(global_transform.translated(step), forward):
+				continue
+			velocity = side * direction * wanted.length() * 0.7
+			move_and_slide()
+			return
 
 
 func set_world_bounds(bounds: Rect2) -> void:
@@ -334,7 +527,7 @@ func _primary_attack_pressed() -> void:
 
 
 func _melee_attack(use_mouse_aim := true) -> void:
-	if state == PlayerState.DEAD or dodge_timer > 0.0:
+	if state in [PlayerState.DEAD, PlayerState.KNOCKDOWN] or dodge_timer > 0.0:
 		return
 	if attack_timer > 0.0:
 		_melee_buffer = INPUT_BUFFER_DURATION
@@ -369,8 +562,41 @@ func _melee_attack(use_mouse_aim := true) -> void:
 	var damage := 12 + GameState.get_stat_bonus("attack", weapon_id)
 	var reach := float(weapon.get("range", 104.0 if weapon_id == "breaker_hammer" else 92.0))
 	var knockback := float(weapon.get("knockback", 150.0))
+	_strike_landed = false
+	_stance_timer = STANCE_HOLD
 	_pending_melee = {"damage": damage, "reach": reach, "knockback": knockback, "sfx": sfx_id, "shake": shake, "vfx": vfx_id}
 	_melee_windup = MELEE_WINDUP
+	_begin_execution()
+
+
+## A strike at a body whose stance is broken becomes an execution: one committed thrust that
+## cannot be interrupted. The damage multiplier itself belongs to the enemy's posture.
+func _begin_execution() -> void:
+	_executing = false
+	if motion_rig == null or not motion_rig.motion.has_clip("full/critical"):
+		return
+	var weapon_id := _held_weapon_id()
+	if _melee_loadout_key(weapon_id) != "blade" and not motion_rig.motion.has_clip("weapon/%s/full_critical" % weapon_id):
+		return # The older whole-body art only knows how to thrust a sword.
+	var victim: Node2D = null
+	var nearest := float(_pending_melee["reach"]) + EXECUTION_REACH
+	for enemy: Node in get_tree().get_nodes_in_group("enemy"):
+		if not enemy is Node2D or float(enemy.get("broken_timer") if enemy.get("broken_timer") != null else 0.0) <= EXECUTION_IMPACT:
+			continue
+		var offset := _enemy_hit_center(enemy) - _attack_anchor_global()
+		var distance := offset.length() - _enemy_hit_radius(enemy)
+		if distance < nearest and offset.normalized().dot(last_direction.normalized()) > 0.1:
+			nearest = distance
+			victim = enemy
+	if victim == null:
+		return
+	_executing = true
+	last_direction = (_enemy_hit_center(victim) - _attack_anchor_global()).normalized()
+	_set_timed_state(PlayerState.SLASH, EXECUTION_TIME)
+	attack_timer = maxf(attack_timer, EXECUTION_TIME)
+	_melee_windup = EXECUTION_IMPACT
+	_pending_melee["reach"] = float(_pending_melee["reach"]) + EXECUTION_REACH
+	slash_combo_reset_timer = 0.0
 
 
 func _advance_melee(delta: float) -> void:
@@ -384,6 +610,7 @@ func _advance_melee(delta: float) -> void:
 		return
 	var strike := _pending_melee.duplicate()
 	_pending_melee.clear() # Consume before signals; one strike can resolve only once.
+	_strike_landed = true
 	AudioManager.play_sfx(String(strike["sfx"]))
 	GameState.request_feedback("attack", float(strike["shake"]))
 	_spawn_attack_flash(String(strike["vfx"]), 1.05, -1.0 if slash_combo_step == 1 else 1.0)
@@ -395,6 +622,7 @@ func _advance_melee(delta: float) -> void:
 	if attack_direction.length() < 0.1:
 		attack_direction = Vector2.RIGHT
 
+	var connected := false
 	for enemy in get_tree().get_nodes_in_group("enemy"):
 		if not (enemy is Node2D):
 			continue
@@ -410,12 +638,16 @@ func _advance_melee(delta: float) -> void:
 		if attack_direction.dot(facing) > -0.42 and enemy.has_method("take_damage"):
 			if enemy.has_method("apply_knockback"):
 				enemy.apply_knockback(facing * knockback)
+			connected = true
 			enemy.take_damage(damage, true)
 			if GameState.has_effective_perk("vibro_rend"):
 				var rend_dmg := 6 + GameState.get_effective_perk_level("vibro_rend") * 6
 				enemy.take_damage(rend_dmg, false)
 				if enemy.has_method("apply_knockback"):
 					enemy.apply_knockback(facing * 40.0)
+	if connected:
+		_hit_stop = HIT_STOP_HEAVY if current_loadout_id == "heavy" else HIT_STOP_LIGHT
+
 
 func _trigger_dodge_blast(blast_pos: Vector2) -> void:
 	var blast_dmg := 14 + GameState.get_effective_perk_level("dodge_blast") * 10
@@ -434,7 +666,7 @@ func _trigger_dodge_blast(blast_pos: Vector2) -> void:
 
 
 func _ranged_attack() -> void:
-	if ranged_timer > 0.0 or state == PlayerState.DEAD or dodge_timer > 0.0:
+	if ranged_timer > 0.0 or state in [PlayerState.DEAD, PlayerState.KNOCKDOWN, PlayerState.HIT] or dodge_timer > 0.0:
 		return
 
 	var ranged_id := GameState.active_attack_item_id()
@@ -446,11 +678,14 @@ func _ranged_attack() -> void:
 
 	if not GameState.spend_ammo(1):
 		ranged_timer = 0.2 # Holding fire must not flood the HUD with notifications.
-		GameState.notify("彈藥不足：按 [Space] 近戰清出空間，或從返村門回村補給。")
+		GameState.notify("沒有矢彈了。按 [Space] 揮砍。")
 		return
 
 	last_direction = _aim_direction()
+	_stance_timer = STANCE_HOLD
 	_set_timed_state(PlayerState.SHOOT, 0.24)
+	if motion_rig != null:
+		motion_rig.ready_shot(last_direction.angle(), _held_weapon_id())
 
 	var sfx_id := String(ranged.get("sfx_id", "shoot"))
 	var shake := float(ranged.get("shake_strength", 0.06))
@@ -470,6 +705,7 @@ func _ranged_attack() -> void:
 	var projectile_start := _projectile_spawn_global()
 	var pools := get_tree().get_nodes_in_group("projectile_pool")
 
+	var shot_kind := String({"handgonne": "shot", "coil": "arc", "acid": "acid", "mortar": "shell"}.get(String(ranged.get("sfx_id", "")), "bolt"))
 	var any_fired := false
 	for pellet_idx in range(projectile_count):
 		var angle_offset := 0.0
@@ -478,10 +714,11 @@ func _ranged_attack() -> void:
 			angle_offset = deg_to_rad(ratio * spread_deg)
 		var shot_dir := last_direction.rotated(angle_offset)
 		if not pools.is_empty() and pools[0].has_method("fire_projectile"):
-			if pools[0].fire_projectile(projectile_start, shot_dir, projectile_damage):
+			if pools[0].fire_projectile(projectile_start, shot_dir, projectile_damage, "enemy", shot_kind, float(ranged.get("projectile_speed", 560.0))):
 				any_fired = true
 		else:
 			var projectile: Area2D = PROJECTILE_SCRIPT.new()
+			projectile.kind = shot_kind
 			projectile.setup(projectile_start, shot_dir, projectile_damage)
 			get_tree().current_scene.add_child(projectile)
 			any_fired = true
@@ -493,7 +730,7 @@ func _use_tool_action() -> void:
 	if state == PlayerState.DEAD or GameState.death_pending or GameState.hp <= 0 or dodge_timer > 0.0 or attack_timer > 0.0 or ranged_timer > 0.0 or _salvage_scan_timer > 0.0 or _is_action_state_locked():
 		return
 	if GameState.current_scene_id != "wasteland":
-		GameState.notify("回收掃描僅在荒野出擊時使用；村莊或公會可至工坊整備。")
+		GameState.notify("在村裡用不著這個。")
 		return
 
 	_salvage_scan_timer = SALVAGE_SCAN_COOLDOWN
@@ -506,10 +743,10 @@ func _use_tool_action() -> void:
 	var targets := _nearby_salvage_targets()
 	_present_salvage_scan(targets)
 	if targets.is_empty():
-		GameState.notify("掃描範圍內未發現可拾取物資或未採集資源點。")
+		GameState.notify("附近沒有東西。")
 		return
-	var nearest_label := String(targets[0].get_meta("map_label", "附近物資"))
-	GameState.notify("掃描到 %d 處附近物資（最近：%s）；短暫脈衝已標示。靠近即可拾取，採集點按 E；M 查看地圖。" % [targets.size(), nearest_label])
+	var nearest_label := String(targets[0].get_meta("map_label", "東西"))
+	GameState.notify("附近有 %d 處東西，最近的是%s。" % [targets.size(), nearest_label])
 
 
 func _nearby_salvage_targets() -> Array[Node2D]:
@@ -861,7 +1098,17 @@ func _add_presentation_frames(frames: SpriteFrames, family_id: String) -> void:
 
 
 func _presentation_action_name() -> String:
-	return ["idle", "walk", "shoot", "draw_sword", "slash", "swap_tool", "interact", "hit", "dead"][state]
+	if state == PlayerState.SHOOT and _is_striding() and _presentation_families.has(current_loadout_id) and _presentation_families[current_loadout_id]["actions"].has("walk"):
+		return "walk" # The rifle gait is already shouldered; recoil comes from native motion.
+	return ["idle", "walk", "shoot", "draw_sword", "slash", "swap_tool", "interact", "hit", "dead", "dead"][state]
+
+
+func _is_striding() -> bool:
+	return velocity.length() > 20.0 and dodge_timer <= 0.0
+
+
+func _is_backpedalling() -> bool:
+	return state == PlayerState.SHOOT and _is_striding() and velocity.normalized().dot(last_direction) < -0.35
 
 
 func _uses_presentation_v2() -> bool:
@@ -884,7 +1131,8 @@ func _presentation_key_index() -> int:
 	var family: Dictionary = _presentation_families[current_loadout_id]
 	var sequence: Array = family["actions"][_presentation_action_name()]
 	var timings: Array = family.get("action_timing_seconds", {}).get(_presentation_action_name(), [])
-	if state != PlayerState.WALK and timings.size() == sequence.size():
+	var striding := _presentation_action_name() == "walk"
+	if not striding and timings.size() == sequence.size():
 		var elapsed := action_state_duration - action_state_timer
 		var end := 0.0
 		for index in timings.size():
@@ -892,7 +1140,7 @@ func _presentation_key_index() -> int:
 			if elapsed < end:
 				return index
 		return sequence.size() - 1
-	var progress := fposmod(walk_phase, TAU) / TAU if state == PlayerState.WALK else clampf(1.0 - action_state_timer / maxf(0.05, action_state_duration), 0.0, 0.9999)
+	var progress := fposmod(walk_phase, TAU) / TAU if striding else clampf(1.0 - action_state_timer / maxf(0.05, action_state_duration), 0.0, 0.9999)
 	return mini(int(progress * sequence.size()), sequence.size() - 1)
 
 
@@ -1075,7 +1323,7 @@ func _update_animation() -> void:
 		next_animation = "%s_v2_%d" % [action_name, _presentation_facing_index()]
 
 	if current_animation != next_animation:
-		var preserve_stride := state == PlayerState.WALK and current_animation.begins_with("walk_")
+		var preserve_stride := action_name == "walk" and current_animation.begins_with("walk_")
 		var previous_frame := sprite.frame
 		var previous_progress := sprite.frame_progress
 		current_animation = next_animation
@@ -1086,9 +1334,14 @@ func _update_animation() -> void:
 		sprite.pause()
 		sprite.set_frame_and_progress(_presentation_key_index(), 0.0)
 		return
-	if not _body_poses.is_empty() and state != PlayerState.DEAD:
+	if not _body_poses.is_empty() and state not in [PlayerState.DEAD, PlayerState.KNOCKDOWN]:
 		sprite.pause()
 		sprite.set_frame_and_progress(_body_pose_index(), 0.0)
+		return
+	if state == PlayerState.KNOCKDOWN:
+		var strip := sprite.sprite_frames.get_frame_count(current_animation)
+		sprite.pause()
+		sprite.set_frame_and_progress(int(_knockdown_fall() * (strip - 1)), 0.0)
 		return
 	if state != PlayerState.DEAD:
 		# Finish a timed action's full strip before returning to locomotion.
@@ -1157,13 +1410,13 @@ func _set_timed_state(next_state: int, duration: float) -> void:
 	action_state_timer = action_state_duration
 	if next_state not in [PlayerState.SLASH, PlayerState.DRAW_SWORD]:
 		_pending_melee.clear()
-	if next_state in [PlayerState.DEAD, PlayerState.HIT, PlayerState.SWAP_TOOL]:
+	if next_state in [PlayerState.DEAD, PlayerState.HIT, PlayerState.SWAP_TOOL, PlayerState.KNOCKDOWN]:
 		_melee_buffer = 0.0
 	current_animation = ""
 
 
 func _is_action_state_locked() -> bool:
-	return action_state_timer > 0.0 and state in [PlayerState.SHOOT, PlayerState.DRAW_SWORD, PlayerState.SLASH, PlayerState.SWAP_TOOL, PlayerState.INTERACT, PlayerState.HIT, PlayerState.DEAD]
+	return action_state_timer > 0.0 and state in [PlayerState.SHOOT, PlayerState.DRAW_SWORD, PlayerState.SLASH, PlayerState.SWAP_TOOL, PlayerState.INTERACT, PlayerState.HIT, PlayerState.DEAD, PlayerState.KNOCKDOWN]
 
 
 func _get_weapon_muzzle_offset(dir_index: int) -> Vector2:
@@ -1184,6 +1437,8 @@ func _attack_anchor_global() -> Vector2:
 
 
 func _weapon_hand_local() -> Vector2:
+	if motion_rig != null:
+		return CHEST_OFFSET # One steady pivot keeps the aim from chasing the animated hand.
 	var pose := _presentation_pose()
 	if not pose.is_empty():
 		return sprite.transform * (pose["hand"] as Vector2)
@@ -1193,6 +1448,8 @@ func _weapon_hand_local() -> Vector2:
 
 
 func _projectile_spawn_global() -> Vector2:
+	if motion_rig != null:
+		return motion_rig.to_global(motion_rig.tip)
 	_update_weapon_overlay()
 	var pose := _presentation_pose()
 	if pose.has("muzzle"):
@@ -1209,6 +1466,9 @@ func _projectile_spawn_global() -> Vector2:
 func _spawn_attack_flash(effect_id: String, strength: float, combo_sign := 1.0) -> void:
 	if get_tree() == null or get_tree().current_scene == null:
 		return
+	if motion_rig != null and state in [PlayerState.SLASH, PlayerState.DRAW_SWORD] and not effect_id.begins_with("slam"):
+		motion_rig.trail_color = ATTACK_FLASH_SCRIPT.edge_color(effect_id)
+		return # The layered body draws the blade's real path.
 	var flash: Node2D = ATTACK_FLASH_SCRIPT.new()
 	flash.setup(effect_id, last_direction, strength, combo_sign)
 	if state in [PlayerState.SLASH, PlayerState.DRAW_SWORD]:
@@ -1264,6 +1524,8 @@ func _update_weapon_overlay() -> void:
 	elif state == PlayerState.SHOOT:
 		var recoil := pow(1.0 - progress, 3.0)
 		sprite.position -= Vector2(dir_vec.x * 4.5, dir_vec.y * 3.0) * recoil
+		if _is_striding():
+			sprite.position.y -= absf(sin(walk_phase * 2.0)) * 1.5
 	elif state == PlayerState.HIT:
 		sprite.position -= dir_vec * 3.0 * sin(progress * PI)
 	elif state == PlayerState.WALK and velocity.length() > 20.0:
@@ -1280,8 +1542,8 @@ func _update_weapon_overlay() -> void:
 		sprite.modulate = Color(0.84, 0.84, 0.92, 0.9)
 
 	var target_loadout := _active_loadout_key()
-	if state == PlayerState.SHOOT:
-		target_loadout = "rifle"
+	if state == PlayerState.SHOOT or (current_loadout_id == "rifle" and _stance_timer > 0.0 and state in [PlayerState.IDLE, PlayerState.WALK]):
+		target_loadout = "rifle" # The crossbow stays up for a breath after the shot.
 	elif state in [PlayerState.SLASH, PlayerState.DRAW_SWORD]:
 		var melee_id := GameState.active_attack_item_id()
 		if String(DataRegistry.get_equipment(melee_id).get("attack_mode", "melee")) != "melee":
@@ -1289,6 +1551,11 @@ func _update_weapon_overlay() -> void:
 		target_loadout = _melee_loadout_key(melee_id)
 	if target_loadout != current_loadout_id:
 		_apply_loadout(target_loadout)
+	if motion_rig != null:
+		sprite.visible = false
+		weapon_sprite.visible = false
+		set_meta("presentation_v2_active", false)
+		return
 	var pose := _presentation_pose()
 	set_meta("presentation_v2_active", not pose.is_empty())
 	if not pose.is_empty():
@@ -1307,7 +1574,7 @@ func _update_weapon_overlay() -> void:
 		set_meta("presentation_v2_action_keys", unique_keys.size())
 		set_meta("presentation_v2_frame_slots", sequence.size())
 		return
-	if _directional_body_frames.size() == 8 and state != PlayerState.DEAD:
+	if _directional_body_frames.size() == 8 and state not in [PlayerState.DEAD, PlayerState.KNOCKDOWN]:
 		sprite.position += _body_pose_offset() * _body_pose_scale() + Vector2(0, 56)
 		sprite.scale *= _body_pose_scale()
 	if weapon_sprite == null:
@@ -1322,9 +1589,9 @@ func _update_weapon_overlay() -> void:
 	if asset_id != current_weapon_asset_id:
 		current_weapon_asset_id = asset_id
 		weapon_sprite.texture = ASSET_LOADER.load_png(DataRegistry.asset_path(asset_id))
-	weapon_sprite.visible = weapon_sprite.texture != null and state not in [PlayerState.DEAD, PlayerState.INTERACT]
+	weapon_sprite.visible = weapon_sprite.texture != null and state not in [PlayerState.DEAD, PlayerState.INTERACT, PlayerState.KNOCKDOWN]
 	var body_motion := sprite.position - sprite_base_position
-	if _directional_body_frames.size() == 8 and state != PlayerState.DEAD:
+	if _directional_body_frames.size() == 8 and state not in [PlayerState.DEAD, PlayerState.KNOCKDOWN]:
 		body_motion -= _body_pose_offset() * _body_pose_scale() + Vector2(0, 56)
 	weapon_sprite.position = _weapon_hand_local() + body_motion
 	weapon_sprite.z_index = -1 if dir_vec.y < -0.2 else 2
@@ -1365,28 +1632,104 @@ func _draw() -> void:
 func _on_feedback_requested(kind: String, strength: float) -> void:
 	match kind:
 		"player_hit":
-			_hit_flash_timer = 0.14
-			_set_timed_state(PlayerState.HIT, 0.28)
+			_react_to_hit()
 		"player_dead":
 			_set_timed_state(PlayerState.DEAD, 1.20)
 	_start_camera_shake(strength)
 
 
+# A light blow staggers away from its source. A heavy one throws the body, which then has to
+# stand up; rolling is allowed once he is rising. Committed heavy swings absorb light blows.
+func _react_to_hit() -> void:
+	_hit_flash_timer = 0.14
+	var source: Vector2 = GameState.last_hit.get("source", Vector2.INF)
+	_hurt_direction = (global_position - source).normalized() if source.is_finite() else -last_direction
+	_spawn_armor_sparks(9 if bool(GameState.last_hit.get("heavy", false)) else 1)
+	_repair_timer = 0.0
+	if state == PlayerState.KNOCKDOWN:
+		return
+	if bool(GameState.last_hit.get("heavy", false)) and _knockdown_guard <= 0.0:
+		_knockdown_guard = KNOCKDOWN_GUARD
+		dodge_timer = 0.0
+		_hurt_velocity = _hurt_direction * KNOCKDOWN_PUSH
+		last_direction = -_hurt_direction if _hurt_direction != Vector2.ZERO else last_direction
+		_set_timed_state(PlayerState.KNOCKDOWN, KNOCKDOWN_TIME)
+		AudioManager.play_sfx("knockdown")
+		get_tree().create_timer(KNOCKDOWN_TIME * KNOCKDOWN_RISE, false).timeout.connect(func() -> void:
+			if is_inside_tree() and state == PlayerState.KNOCKDOWN:
+				AudioManager.play_sfx("getup"))
+		_melee_buffer = 0.0
+		_hit_stop = HIT_STOP_HEAVY
+		return
+	if current_loadout_id == "heavy" and state in [PlayerState.SLASH, PlayerState.DRAW_SWORD]:
+		return
+	_hurt_velocity = _hurt_direction * HIT_PUSH
+	_hit_stop = maxf(_hit_stop, HIT_STOP_LIGHT)
+	_set_timed_state(PlayerState.HIT, HIT_TIME)
+
+
+## 0 standing, 1 flat on the ground.
+func _knockdown_fall() -> float:
+	var t := 1.0 - action_state_timer / maxf(0.05, action_state_duration)
+	return clampf(minf(t / 0.26, (1.0 - t) / (1.0 - KNOCKDOWN_RISE)), 0.0, 1.0)
+
+
+func _dodge_cost() -> int:
+	return 10 if burdened else 6
+
+
+func _can_leave_ground() -> bool:
+	return state != PlayerState.KNOCKDOWN or 1.0 - action_state_timer / action_state_duration >= KNOCKDOWN_RISE
+
+
+func _spawn_armor_sparks(extra: int) -> void:
+	if get_tree().current_scene == null:
+		return
+	for index in range(1 + extra / 4):
+		var burst: Node2D = HIT_EFFECT.new()
+		burst.setup("spark", _hurt_direction)
+		get_tree().current_scene.add_child(burst)
+		burst.global_position = global_position + CHEST_OFFSET + Vector2(randf_range(-8, 8), randf_range(-10, 14))
+
+
+# Below a third of his armour the frame visibly fails: joints spit sparks until repaired.
+func _shed_sparks(delta: float) -> void:
+	if state == PlayerState.DEAD or float(GameState.hp) > GameState.get_max_hp() * 0.33 or GameState.hp <= 0:
+		return
+	_wear_timer -= delta
+	if _wear_timer > 0.0:
+		return
+	_wear_timer = randf_range(0.7, 1.7)
+	var burst: Node2D = HIT_EFFECT.new()
+	burst.setup("spark", Vector2.UP)
+	add_child(burst)
+	burst.position = Vector2(randf_range(-10, 10), randf_range(-66, -28))
+	burst.scale = Vector2(0.6, 0.6)
+
+
 func _start_camera_shake(strength: float) -> void:
 	shake_timer = max(shake_timer, 0.16 + strength * 0.25)
-	shake_strength = max(shake_strength, strength * 24.0)
+	shake_strength = max(shake_strength, strength * 24.0 * GameSettings.shake_scale())
 
 
 func _update_camera_shake(delta: float) -> void:
 	if camera == null:
 		return
 
+	var lead_target := Vector2.ZERO
+	if state != PlayerState.DEAD and bool(GameSettings.value("camera_lead")) and not _is_gameplay_input_blocked():
+		# Viewport-space on purpose: using the world cursor would feed the lead back into itself.
+		var view := get_viewport_rect().size
+		var reach := (get_viewport().get_mouse_position() - view * 0.5) / (view * 0.5)
+		lead_target = reach.limit_length(1.0) * Vector2(CAMERA_LOOK_AHEAD, CAMERA_LOOK_AHEAD * 0.8)
+	_camera_lead = _camera_lead.lerp(lead_target, 1.0 - exp(-delta * 5.0))
+
 	if shake_timer <= 0.0:
-		camera.offset = camera_base_offset
+		camera.offset = camera_base_offset + _camera_lead
 		shake_strength = 0.0
 		return
 
 	shake_timer = max(0.0, shake_timer - delta)
 	var falloff: float = shake_timer / max(0.01, 0.20 + shake_strength * 0.01)
 	var offset: Vector2 = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * shake_strength * clampf(falloff, 0.0, 1.0)
-	camera.offset = camera_base_offset + offset
+	camera.offset = camera_base_offset + _camera_lead + offset

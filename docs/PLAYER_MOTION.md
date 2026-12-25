@@ -51,6 +51,24 @@ machine. Frame-time evidence belongs in `RELEASE_READINESS.md`.
   direction; modal input locks stop an in-progress dodge. The existing death
   strip is retained as a compatibility fallback.
 
+## Runtime motion (2026-12-25)
+
+- `PlayerMotionRig.gd` composites cape, legs and upper body from
+  `assets/sprites/player/motion_v3/r17_motion_v3.json` when that file and its required
+  clips exist. Legs follow travel, the torso follows the aim, and the waist twists at most
+  83 degrees. Aim opposing travel plays the gait backwards. Without the file the v2
+  whole-body art stays active.
+- Moving fire: v2 art now uses the shouldered walk keys with recoil on top, so rapid fire no
+  longer replaces footwork. Recorded before the change, a 360 px strafe showed only `fire`
+  and `ready`.
+- Ground speed ramps at 2600 px/s2 and brakes at 3400 px/s2. Opening a page still stops at once.
+- Dodge lasts 0.26 s; its first 0.20 s avoid damage (`GameState.evading`, never saved). Cost
+  and cooldown are unchanged.
+- A connecting strike holds both bodies for 0.05 s, or 0.085 s with heavy weapons. Input and
+  cooldowns keep running. Wind-up, damage, range and one-hit resolution are unchanged.
+- Travel slows to 62 percent during a wind-up and 86 percent after contact.
+- `_slip_around_corner` sidesteps up to 26 px when a prop edge blocks straight travel.
+
 ## Evidence and deferred verification
 
 Ordinary isolated Player sheets for blade, rifle and heavy were rendered and

@@ -65,7 +65,7 @@ func _run() -> void:
 	_expect(GameState.get_save_data() == before, "browsing the atlas never changes route, quest or player state")
 	GameState.completed_quests.assign(["clear_scrap_route", "toxic_sample", "crystal_scar_recon", "old_factory_core"])
 	atlas.call("refresh")
-	_expect((buttons["ruined_metropolis"] as Button).text.contains("可承接"), "campaign completion unlocks the displayed city contract")
+	_expect((buttons["ruined_metropolis"] as Button).text.contains("可接下"), "campaign completion unlocks the displayed city contract")
 	hud.call("_set_codex_visible", true)
 	_expect(not atlas.visible and (hud.get("codex_panel") as Control).visible and _tree.paused, "switching to the journal transfers the reading pause")
 	hud.call("_set_codex_visible", false)

@@ -1,6 +1,21 @@
 extends Node
 
 const ASSET_LOADER := preload("res://scripts/utils/RuntimeAssetLoader.gd")
+const SCORE_PLAYER := preload("res://scripts/components/ScorePlayer.gd")
+
+## Each id prefers a recorded effect with random takes and falls back to the older sound.
+const RECORDED := {
+	"sword_swing": ["sfx_sword_swing", "melee"], "hammer_swing": ["sfx_hammer_swing", "sfx_melee_heavy"],
+	"crossbow": ["sfx_crossbow", "shoot_crossbow"], "handgonne": ["sfx_handgonne", "shoot_shotgun"],
+	"coil": ["sfx_coil", "sfx_shoot_coil"], "acid": ["sfx_acid", "shoot_energy"], "mortar": ["sfx_mortar", "shoot_explosive"],
+	"hit": ["sfx_sword_hit_flesh", "hit"], "hit_armor": ["sfx_sword_hit_armor", "hit"], "hit_heavy": ["sfx_hammer_hit", "hit"],
+	"hurt": ["sfx_player_hurt", "hurt"], "knockdown": ["sfx_knockdown", "hurt"], "getup": ["sfx_getup", ""], "drink": ["sfx_drink", "reload"],
+	"sfx_player_dodge": ["sfx_dodge", "dodge"], "crit_hit": ["sfx_critical", "crit_hit"], "stance_break": ["sfx_stance_break", "sfx_melee_heavy"],
+	"footstep_dust": ["sfx_step_stone", "footstep_dust"], "footstep_marsh": ["sfx_step_mud", "footstep_marsh"], "footstep_metal": ["sfx_step_metal", "footstep_metal"],
+	"growl": ["sfx_beast_growl", ""], "enemy_death": ["sfx_beast_death", "death"],
+	"ui": ["sfx_ui_confirm", "ui"], "ui_hover": ["sfx_ui_move", "ui_hover"], "paper": ["sfx_ui_paper", "ui"],
+	"pickup": ["sfx_pickup", "pickup"], "gate": ["sfx_gate", "interact"]
+}
 
 const MUSIC := {
 	"village": "res://assets/audio/music_village.mp3",
@@ -9,7 +24,15 @@ const MUSIC := {
 	"intro": "res://assets/audio/music_intro.wav"
 }
 
-const VOICE := {
+## Spoken lines recorded for the retired script stay on disk but are not played: they no longer match the text.
+const VOICE := {}
+
+const FALLBACK_MUSIC := {
+	"title": "intro", "prologue": "intro", "scrap_highway": "wasteland", "toxic_marsh": "wasteland", "crystal_scar": "wasteland",
+	"old_factory": "wasteland", "ruined_metropolis": "wasteland", "underground_facility": "wasteland"
+}
+
+const RETIRED_VOICE := {
 	"title_story": "res://assets/audio/voice_title_story.wav",
 	"intro_story": "res://assets/audio/voice_intro_story.wav",
 	"npc_forge_master": "res://assets/audio/voice_npc_forge_master.wav",
@@ -65,6 +88,7 @@ const SYNTH_PROFILES := {
 	"victory": {"freq_start": 440.0, "freq_end": 880.0, "dur": 0.35, "noise": 0.08, "vol": 0.75}
 }
 
+var score: SCORE_PLAYER
 var music_player: AudioStreamPlayer
 var voice_player: AudioStreamPlayer
 var sfx_players: Array[AudioStreamPlayer] = []
@@ -85,6 +109,8 @@ func stop_all() -> void:
 			player.stop()
 			player.stream = null
 	current_music = ""
+	if is_instance_valid(score):
+		score.silence()
 	_synth_cache.clear()
 	ASSET_LOADER.clear_cache()
 
@@ -96,6 +122,8 @@ func _notification(what: int) -> void:
 		stop_all()
 
 func _ready() -> void:
+	score = SCORE_PLAYER.new()
+	add_child(score)
 	music_player = AudioStreamPlayer.new()
 	music_player.volume_db = music_volume_db
 	music_player.finished.connect(func() -> void:
@@ -125,7 +153,14 @@ func set_volumes(master_linear: float, music_linear: float, sfx_linear: float) -
 func play_music(id: String) -> void:
 	if current_music == id:
 		return
-	var path := String(MUSIC.get(id, ""))
+	if not _is_headless_audio():
+		score.set_ambience(id)
+		if score.play_cue(id):
+			current_music = id
+			music_player.stop()
+			return
+		score.cue = ""
+	var path := String(MUSIC.get(FALLBACK_MUSIC.get(id, id), ""))
 	if path.is_empty():
 		return
 	current_music = id
@@ -166,12 +201,18 @@ func play_sfx(id: String, pitch_variance := 0.05) -> void:
 	_last_play_ms[id] = now_ms
 
 	var stream: AudioStream = null
-	var path := String(SFX.get(id, ""))
+	if RECORDED.has(id):
+		stream = score.load_stream("%s_%d" % [RECORDED[id][0], randi_range(1, 3)])
+		if stream == null:
+			id = String(RECORDED[id][1])
+			if id.is_empty():
+				return
+	var path := "" if stream != null else String(SFX.get(id, ""))
 	if not path.is_empty():
 		stream = ASSET_LOADER.load_wav(path)
-	elif SYNTH_PROFILES.has(id):
+	elif stream == null and SYNTH_PROFILES.has(id):
 		stream = _get_or_build_synth_stream(id)
-	elif SFX.has("melee"):
+	elif stream == null and SFX.has("melee"):
 		stream = ASSET_LOADER.load_wav(String(SFX["melee"]))
 
 	if stream == null:

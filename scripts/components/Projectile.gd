@@ -3,6 +3,10 @@ class_name RecyclerProjectile
 
 const PIXEL := preload("res://scripts/utils/PixelArtFactory.gd")
 
+const BURST_SCRIPT := preload("res://scripts/components/HitEffect.gd")
+const BURST_RADIUS := 92.0
+
+var kind := "bolt"
 var direction := Vector2.RIGHT
 var speed := 560.0
 var damage := 8
@@ -49,35 +53,55 @@ func _ready() -> void:
 func _draw() -> void:
 	if not is_active:
 		return
-	if target_group == "enemy":
-		# High-craft piercing crossbow bolt (穿甲鋼鐵弩箭)
-		# 1. Aerodynamic wind tracer trail
-		draw_line(Vector2(-26, 0), Vector2(-6, 0), Color(0.96, 0.82, 0.38, 0.45), 2.0)
-		# 2. Hardened alloy arrow shaft
-		draw_line(Vector2(-16, 0), Vector2(7, 0), Color(0.15, 0.14, 0.16, 1.0), 3.0)
-		draw_line(Vector2(-15, 0), Vector2(6, 0), Color(0.76, 0.74, 0.70, 1.0), 1.6)
-		# 3. Barbed triangular steel broadhead
-		var arrowhead := PackedVector2Array([
-			Vector2(14, 0),
-			Vector2(5, -4.5),
-			Vector2(7, 0),
-			Vector2(5, 4.5)
-		])
-		draw_colored_polygon(arrowhead, Color(0.95, 0.96, 1.0, 1.0))
-		draw_polyline(arrowhead, Color(0.12, 0.14, 0.16, 1.0), 1.2, true)
-		draw_line(Vector2(7, 0), Vector2(13, 0), Color(0.42, 0.84, 0.98, 0.9), 1.0)
-		# 4. Crimson tactical fletching vanes at rear
-		var top_vane := PackedVector2Array([Vector2(-15, 0), Vector2(-11, -4.2), Vector2(-7, 0)])
-		var bot_vane := PackedVector2Array([Vector2(-15, 0), Vector2(-11, 4.2), Vector2(-7, 0)])
-		draw_colored_polygon(top_vane, Color(0.88, 0.22, 0.24, 1.0))
-		draw_colored_polygon(bot_vane, Color(0.88, 0.22, 0.24, 1.0))
-		draw_circle(Vector2(-15, 0), 1.6, Color(0.98, 0.82, 0.32, 1.0))
-	else:
-		# Enemy toxic bio-spore projectile
-		draw_circle(Vector2(0, 0), 5.5, Color(0.32, 0.88, 0.24, 0.95))
-		draw_circle(Vector2(1, 0), 3.2, Color(0.82, 1.0, 0.45, 0.95))
-		draw_circle(Vector2(-7, 0), 2.8, Color(0.24, 0.72, 0.18, 0.75))
-		draw_circle(Vector2(-13, 0), 1.8, Color(0.18, 0.58, 0.14, 0.50))
+	match kind:
+		"bolt": _draw_bolt()
+		"shot": # Lead ball with the last of its powder still burning behind it.
+			draw_line(Vector2(-22, 0), Vector2(-4, 0), Color(1.0, 0.70, 0.32, 0.40), 2.4)
+			draw_circle(Vector2.ZERO, 3.6, Color(0.10, 0.09, 0.09))
+			draw_circle(Vector2(-0.8, -0.8), 2.0, Color(0.62, 0.60, 0.58))
+		"arc":
+			var path := PackedVector2Array([Vector2(-34, 0), Vector2(-24, -4), Vector2(-15, 3), Vector2(-6, -3), Vector2(4, 1), Vector2(13, 0)])
+			draw_polyline(path, Color(0.20, 0.66, 0.70, 0.45), 6.0)
+			draw_polyline(path, Color(0.62, 0.98, 0.96), 2.0)
+			draw_circle(Vector2(12, 0), 3.4, Color(0.92, 1.0, 1.0))
+		"acid": _draw_glob(Color(0.50, 0.62, 0.12), Color(0.86, 0.92, 0.38))
+		"shell":
+			draw_line(Vector2(-26, 0), Vector2(-6, 0), Color(0.55, 0.50, 0.46, 0.35), 5.0)
+			draw_circle(Vector2.ZERO, 7.0, Color(0.08, 0.07, 0.07))
+			draw_circle(Vector2(-1.5, -1.5), 4.6, Color(0.34, 0.31, 0.29))
+			draw_circle(Vector2(-7, 0), 2.4, Color(1.0, 0.76, 0.30))
+		"ember": _draw_glob(Color(0.86, 0.30, 0.08), Color(1.0, 0.86, 0.46))
+		_: _draw_glob(Color(0.30, 0.66, 0.18), Color(0.82, 1.0, 0.45))
+
+
+func _draw_glob(body: Color, core: Color) -> void:
+	draw_circle(Vector2(-13, 0), 1.8, Color(body.darkened(0.3), 0.50))
+	draw_circle(Vector2(-7, 0), 2.8, Color(body.darkened(0.15), 0.75))
+	draw_circle(Vector2.ZERO, 5.5, Color(body, 0.95))
+	draw_circle(Vector2(1, 0), 3.2, Color(core, 0.95))
+
+
+func _draw_bolt() -> void:
+	draw_line(Vector2(-26, 0), Vector2(-10, 0), Color(0.93, 0.89, 0.78, 0.28), 2.0)
+	draw_line(Vector2(-16, 0), Vector2(7, 0), Color(0.14, 0.10, 0.07), 3.0)
+	draw_line(Vector2(-15, 0), Vector2(6, 0), Color(0.58, 0.42, 0.26), 1.6)
+	draw_colored_polygon(PackedVector2Array([Vector2(14, 0), Vector2(5, -4), Vector2(7, 0), Vector2(5, 4)]), Color(0.84, 0.86, 0.88))
+	for side: float in [-1.0, 1.0]:
+		draw_colored_polygon(PackedVector2Array([Vector2(-16, 0), Vector2(-13, 3.8 * side), Vector2(-8, 0)]), Color(0.62, 0.16, 0.14))
+
+
+## A mortar shell bursts where it lands and hurts everyone standing there.
+func _burst(spared: Node) -> void:
+	for enemy: Node in get_tree().get_nodes_in_group(target_group):
+		if enemy != spared and enemy is Node2D and (enemy as Node2D).global_position.distance_to(global_position) < BURST_RADIUS:
+			enemy.call("take_damage", maxi(1, int(damage * 0.6)), false)
+	var flash: Node2D = BURST_SCRIPT.new()
+	flash.setup("spark", direction)
+	flash.scale = Vector2.ONE * 2.6
+	flash.global_position = global_position
+	get_tree().current_scene.add_child(flash)
+	GameState.request_feedback("attack", 0.16)
+
 
 func _physics_process(delta: float) -> void:
 	if not is_active:
@@ -100,13 +124,17 @@ func _on_body_entered(body: Node) -> void:
 			if target_group == "enemy" and GameState.has_effective_perk("arc_overload"):
 				_trigger_arc_discharge(body.global_position, body)
 		elif target_group == "player":
-			GameState.take_damage(damage)
+			GameState.take_damage(damage, global_position - direction * 24.0)
 
+		if kind == "shell":
+			_burst(body)
 		if target_group == "enemy" and pierce_remaining > 0:
 			pierce_remaining -= 1
 			return
 		_release()
 	elif body is StaticBody2D or body.is_in_group("obstacle"):
+		if kind == "shell":
+			_burst(null)
 		_release()
 
 func _trigger_arc_discharge(origin: Vector2, hit_enemy: Node) -> void:

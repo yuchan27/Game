@@ -2,24 +2,27 @@ extends RefCounted
 
 const CAMPAIGN := preload("res://scripts/systems/CampaignProgress.gd")
 const DRAFT_PACKAGES := {
-	"arc": {"name": "電弧射手", "perks": ["arc_overload", "armor_piercer"],
-		"description": "本趟電弧與貫通各加 1 級，支援遠程攻擊敵群。",
-		"tradeoff": "只強化遠程效果，不補彈藥，也不提供近戰或拾取回復。"},
-	"melee": {"name": "近戰推進", "perks": ["vibro_rend", "dodge_blast"],
-		"description": "本趟近戰撕裂與閃避衝擊各加 1 級，近身後製造退路。",
-		"tradeoff": "需要靠近敵人並掌握閃避時機，不提供遠程貫通或拾取回復。"},
-	"salvage": {"name": "回收維生", "perks": ["nano_salvage", "scavenger_savant"],
-		"description": "本趟拾取回復與廢鐵拾取加成各加 1 級。",
-		"tradeoff": "依賴拾取物，繞路會增加風險；沒有直接傷害加成，返村拆解不受此調校影響。"}
+	"arc": {"name": "弩手的殘誓", "perks": ["arc_overload", "armor_piercer"],
+		"description": "雷鳴與穿雲各加 1 級。",
+		"tradeoff": "適合拉開距離；矢彈得自己省。"},
+	"melee": {"name": "先鋒的殘誓", "perks": ["vibro_rend", "dodge_blast"],
+		"description": "裂甲與踏火各加 1 級。",
+		"tradeoff": "適合貼身；閃早了、閃晚了都不行。"},
+	"salvage": {"name": "拾荒人的殘誓", "perks": ["nano_salvage", "scavenger_savant"],
+		"description": "拾遺與熔鐵各加 1 級。",
+		"tradeoff": "撿得多，活得久；打起來不會更痛。"}
 }
 
 # Banked inventory stays in GameState. Only an explicit gate can settle this ledger.
 var active: Dictionary = {}
 var last_result: Dictionary = {}
 var legacy_trip := false
+## Where the last journey ended and what half of it can still be won back. Optional in saves.
+var echo: Dictionary = {}
 var uncommitted_clues: Array[String] = []
 
 func clear() -> void:
+	echo.clear()
 	active.clear()
 	last_result.clear()
 	legacy_trip = false
@@ -52,9 +55,22 @@ func finish(outcome: String) -> Dictionary:
 	last_result["campaign_actions"] = result.get("campaign_actions", {}).duplicate(true)
 	return result
 
+func leave_echo(route_id: String, position: Vector2, haul: Dictionary) -> void:
+	var kept: Dictionary = {}
+	for item_id: String in haul:
+		var amount := ceili(float(haul[item_id]) * 0.5)
+		if amount > 0:
+			kept[item_id] = amount
+	if kept.is_empty() or not position.is_finite():
+		return # Dying empty-handed does not disturb an older echo.
+	echo = {"route": route_id, "x": clampf(position.x, 0.0, 32768.0), "y": clampf(position.y, 0.0, 32768.0), "haul": kept}
+
 func save_data() -> Dictionary:
-	return {"active": active.duplicate(true), "last_result": last_result.duplicate(true),
+	var data := {"active": active.duplicate(true), "last_result": last_result.duplicate(true),
 		"legacy_trip": legacy_trip, "uncommitted_clues": uncommitted_clues.duplicate()}
+	if not echo.is_empty():
+		data["echo"] = echo.duplicate(true)
+	return data
 
 func load_data(value: Dictionary) -> void:
 	active = value["active"].duplicate(true)
@@ -66,6 +82,7 @@ func load_data(value: Dictionary) -> void:
 		active["campaign_actions"] = active.get("campaign_actions", {})
 		active["campaign_runtime"] = active.get("campaign_runtime", {})
 	last_result = value["last_result"].duplicate(true)
+	echo = value.get("echo", {}).duplicate(true)
 	legacy_trip = value["legacy_trip"]
 	uncommitted_clues.clear()
 	for clue: String in value["uncommitted_clues"]:
@@ -117,6 +134,8 @@ static func valid_save(value: Variant, context: Dictionary) -> bool:
 			return false
 	if typeof(value.get("legacy_trip")) != TYPE_BOOL or not value.get("uncommitted_clues") is Array:
 		return false
+	if not _valid_echo(value.get("echo", {})):
+		return false
 	var scene := String(context.get("scene", "village"))
 	if value["legacy_trip"] and (scene != "wasteland" or not value["active"].is_empty()):
 		return false
@@ -166,6 +185,21 @@ static func valid_save(value: Variant, context: Dictionary) -> bool:
 				return false
 			seen[key] = true
 	return _valid_drafts(run) and CAMPAIGN.valid_run(run)
+
+static func _valid_echo(value: Variant) -> bool:
+	if not value is Dictionary:
+		return false
+	if value.is_empty():
+		return true
+	if not value.get("route") is String or DataRegistry.get_wasteland_route(value["route"]).is_empty() or not value.get("haul") is Dictionary:
+		return false
+	for axis in ["x", "y"]:
+		if typeof(value.get(axis)) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(value[axis])) or float(value[axis]) < 0.0 or float(value[axis]) > 32768.0:
+			return false
+	for item: Variant in value["haul"]:
+		if not item is String or (DataRegistry.get_resource(item).is_empty() and DataRegistry.get_equipment(item).is_empty()) or not _count(value["haul"][item]):
+			return false
+	return true
 
 static func _valid_result(run: Dictionary) -> bool:
 	if not run.get("id") is String or String(run["id"]).is_empty() or String(run["id"]).length() > 64:

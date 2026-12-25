@@ -34,6 +34,19 @@ static func material_kit() -> Dictionary:
 				_material_kit = parsed
 	return _material_kit if bool(_material_kit.get("enabled", false)) else {}
 
+
+## The picture a landmark has on the road, for the panel that opens when it is read.
+static func landmark_texture(id: String) -> Texture2D:
+	var painted: Dictionary = material_kit().get("props", {}).get(id, {})
+	var source: Array = painted.get("source_rect", [])
+	var texture := ASSET_LOADER.load_png(String(painted.get("path", DataRegistry.asset_path("prop_" + id))))
+	if texture == null or source.size() != 4:
+		return texture
+	var cut := AtlasTexture.new()
+	cut.atlas = texture
+	cut.region = Rect2(source[0], source[1], source[2], source[3])
+	return cut
+
 func setup(id: String, blocking := true, size := Vector2i(56, 56), route_context := "") -> void:
 	prop_id = id
 	material_route = route_context
@@ -529,19 +542,19 @@ func _prop_label() -> String:
 		"dead_tree":
 			return "枯樹"
 		"scrap_wall":
-			return "廢鐵牆"
+			return "鐵牆"
 		"toxic_pool":
-			return "毒泥池"
+			return "穢泥池"
 		"wreck":
-			return "車骸"
+			return "鐵獸殘骸"
 		"signal_pylon":
-			return "訊號塔"
+			return "烽火塔"
 		"road_marker":
 			return "路標"
 		"scrap_barricade":
-			return "廢鐵路障"
+			return "拒馬"
 		_:
-			return "荒地障礙"
+			return "亂石"
 
 func _make_prop_texture() -> Texture2D:
 	var palette: Array[Color] = [Color8(62, 55, 48), Color8(101, 83, 63), Color8(158, 103, 57)]

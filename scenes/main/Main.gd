@@ -1,7 +1,10 @@
 extends Node2D
 
-const BACKDROP_SCRIPT := preload("res://scripts/systems/WorldBackdrop.gd")
 const ASSET_LOADER := preload("res://scripts/utils/RuntimeAssetLoader.gd")
+const UiKit := preload("res://scripts/ui/UiKit.gd")
+const SETTINGS_PANEL := preload("res://scripts/ui/SettingsPanel.gd")
+const GameSettings := preload("res://scripts/utils/GameSettings.gd")
+const TITLE_ART := "res://assets/world_v2/concepts/world-composition-v2-01.png"
 
 var title_layer: CanvasLayer
 var intro_active := false
@@ -12,7 +15,8 @@ var title_status: Label
 var continue_button: Button
 var new_game_button: Button
 var new_game_confirmation: ConfirmationDialog
-var _bg_backdrop: Node2D
+var _art: TextureRect
+var _art_clock := 0.0
 var _title_has_save := false
 var _load_pending := false
 
@@ -22,21 +26,73 @@ func _ready() -> void:
 	if force_fullscreen_on_start and not OS.has_feature("headless"):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	get_viewport().size_changed.connect(_layout_title_screen)
-	print("Waste Recycler Main scene loaded")
+	print("涸井騎士：標題場景已載入")
 	DataRegistry.load_all()
+	GameSettings.apply()
 	await get_tree().process_frame
 	if OS.has_feature("headless"):
 		SceneRouter.change_to("village", "default")
 	else:
-		_ensure_live_background()
 		_build_title_screen()
 
-func _ensure_live_background() -> void:
-	if _bg_backdrop != null and is_instance_valid(_bg_backdrop):
-		return
-	_bg_backdrop = BACKDROP_SCRIPT.new()
-	_bg_backdrop.setup("wasteland", Vector2i(48, 32), 2049, "scrap_highway")
-	add_child(_bg_backdrop)
+## The whole campaign in one picture: the village well below, six regions on the horizon.
+func _add_world_art(root: Control, focus: Vector2, veil: float) -> void:
+	var frame := Control.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.clip_contents = true
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(frame)
+	_art = TextureRect.new()
+	_art.texture = ASSET_LOADER.load_png(TITLE_ART)
+	_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_art.stretch_mode = TextureRect.STRETCH_SCALE
+	_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_art.set_meta("focus", focus)
+	frame.add_child(_art)
+	var ash := CPUParticles2D.new()
+	ash.amount = 46
+	ash.lifetime = 9.0
+	ash.preprocess = 9.0
+	ash.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	ash.emission_rect_extents = Vector2(900, 20)
+	ash.position = Vector2(700, 760)
+	ash.direction = Vector2(0.4, -1)
+	ash.spread = 18.0
+	ash.gravity = Vector2(6, -7)
+	ash.initial_velocity_min = 30.0
+	ash.initial_velocity_max = 78.0
+	ash.scale_amount_min = 1.0
+	ash.scale_amount_max = 3.0
+	ash.color = Color(1.0, 0.62, 0.28, 0.75)
+	frame.add_child(ash)
+	var shade := TextureRect.new()
+	var gradient := GradientTexture2D.new()
+	gradient.gradient = Gradient.new()
+	gradient.gradient.set_color(0, Color(0.02, 0.025, 0.03, minf(1.0, veil + 0.26)))
+	gradient.gradient.set_color(1, Color(0.02, 0.025, 0.03, maxf(0.0, veil - 0.62)))
+	shade.texture = gradient
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shade)
+	_drift_art()
+
+
+func _process(delta: float) -> void:
+	if is_instance_valid(_art):
+		_art_clock += delta
+		_drift_art()
+
+
+func _drift_art() -> void:
+	var view := get_viewport_rect().size
+	var source := _art.texture.get_size() if _art.texture != null else view
+	var cover := maxf(view.x / source.x, view.y / source.y) * 1.12
+	_art.size = source * cover
+	var focus: Vector2 = _art.get_meta("focus")
+	focus += Vector2(sin(_art_clock * 0.045), cos(_art_clock * 0.06)) * 0.30
+	_art.position = -(_art.size - view) * focus.clamp(Vector2.ZERO, Vector2.ONE)
 
 func _unhandled_input(event: InputEvent) -> void:
 	var main_content_visible := intro_active or (is_instance_valid(title_panel) and title_panel.is_visible_in_tree())
@@ -65,7 +121,8 @@ func _scroll_main_panel_content(keycode: int) -> bool:
 
 func _build_title_screen() -> void:
 	# 第一個畫面：主選單。序章只會在玩家開始新旅程後顯示。
-	AudioManager.play_music("intro")
+	AudioManager.play_music("title")
+	get_window().title = "涸井騎士" # The project name stays: it decides where saves live.
 	intro_active = false
 
 	if title_layer == null or not is_instance_valid(title_layer):
@@ -76,79 +133,62 @@ func _build_title_screen() -> void:
 			child.queue_free()
 
 	var root := Control.new()
+	root.theme = UiKit.make_theme()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	title_layer.add_child(root)
-
-	var backdrop := ColorRect.new()
-	backdrop.color = Color(0.035, 0.042, 0.052, 0.68)
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(backdrop)
+	_add_world_art(root, Vector2(0.35, 0.55), 0.62)
 
 	title_panel = Panel.new()
 	title_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	title_panel.custom_minimum_size = Vector2(720, 440)
-	title_panel.add_theme_stylebox_override("panel", _panel_style())
+	title_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	root.add_child(title_panel)
 	var content := _add_panel_content(title_panel)
+	content.get_v_scroll_bar().modulate.a = 0.0 # Still scrolls on short windows; a bar would cut the painting.
 
 	var stack := VBoxContainer.new()
 	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stack.add_theme_constant_override("separation", 9)
+	stack.add_theme_constant_override("separation", 6)
 	content.add_child(stack)
 
-	var badge := Label.new()
-	badge.text = "故事篇章・灰燼之後的名字"
-	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge.add_theme_font_size_override("font_size", 13)
-	badge.add_theme_color_override("font_color", Color(0.76, 0.59, 0.35))
-	stack.add_child(badge)
-
-	var title := Label.new()
-	title.text = "廢土回收商"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 36)
-	title.add_theme_color_override("font_color", Color(0.91, 0.83, 0.66))
-	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
-	title.add_theme_constant_override("shadow_offset_x", 2)
-	title.add_theme_constant_override("shadow_offset_y", 2)
+	var title := UiKit.over_world(UiKit.label("涸井騎士", 68, UiKit.BONE, true))
+	title.add_theme_constant_override("outline_size", 10)
 	stack.add_child(title)
-
-	_add_story_card(
-		stack,
-		"村莊的水泵停了。艾倫認出你是當年撐住撤離門的騎士 R-17；你救了他和母親，門外的住戶卻失去了水源。從重接南門旁路開始，沿六區查清那道封鎖命令，為今天還在等水的人找回一條生路。",
-		15
-	)
+	var chapter := UiKit.over_world(UiKit.label("水 在 人 在", 20, UiKit.WATER_LIGHT, true))
+	stack.add_child(chapter)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 22
+	stack.add_child(gap)
 
 	_title_has_save = SaveManager.has_save()
-	continue_button = _make_styled_button("繼續旅程（讀取進度）")
+	continue_button = _make_title_entry("繼續旅程")
 	continue_button.disabled = _load_pending or not _title_has_save
+	continue_button.visible = _title_has_save
 	continue_button.pressed.connect(_continue_game)
 	stack.add_child(continue_button)
 
-	new_game_button = _make_styled_button("開始新旅程")
+	new_game_button = _make_title_entry("開始新旅程")
 	new_game_button.disabled = _load_pending
 	new_game_button.pressed.connect(_new_game)
 	stack.add_child(new_game_button)
 
-	var exit_button := _make_styled_button("離開遊戲")
+	var settings_panel: Control = SETTINGS_PANEL.new()
+	root.add_child(settings_panel)
+	var settings_button := _make_title_entry("設定")
+	settings_button.pressed.connect(func() -> void: settings_panel.call("open"))
+	stack.add_child(settings_button)
+
+	var exit_button := _make_title_entry("離開遊戲")
 	exit_button.pressed.connect(_quit_game)
 	stack.add_child(exit_button)
 
-	var help := Label.new()
+	var help := UiKit.over_world(UiKit.label("Tab 或滑鼠選擇　　Enter 確認", UiKit.SIZE_CAPTION, UiKit.ASH))
 	help.name = "TitleControlGuide"
-	help.text = "Tab 瀏覽選單・Enter 確認・PageUp／PageDown 閱讀｜WASD 移動・移動中按下 Shift 閃避／按住 Shift 疾跑\n滑鼠左鍵主攻・右鍵遠程・Space 近戰｜入村後：E 互動・I 整備・C 工坊・J 委託・T 終端・K 手記・G 紀行・M 區域圖・H 說明"
-	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	help.add_theme_font_size_override("font_size", 13)
-	help.add_theme_color_override("font_color", Color(0.73, 0.69, 0.60))
 	stack.add_child(help)
 	title_status = Label.new()
 	title_status.add_theme_font_size_override("font_size", 14)
 	title_status.add_theme_color_override("font_color", Color(1.0, 0.58, 0.42))
 	title_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_status.visible = false
 	stack.add_child(title_status)
 	if continue_button.disabled:
@@ -160,36 +200,43 @@ func _build_title_screen() -> void:
 func _make_styled_button(label_text: String) -> Button:
 	var btn := Button.new()
 	btn.text = label_text
-	btn.custom_minimum_size = Vector2(0, 42)
-	_apply_styled_button_appearance(btn, 16)
+	btn.custom_minimum_size = Vector2(0, 46)
+	_apply_styled_button_appearance(btn, 17)
+	return btn
+
+
+func _make_title_entry(label_text: String) -> Button:
+	var btn := Button.new()
+	btn.text = label_text
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.custom_minimum_size = Vector2(300, 48)
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	btn.add_theme_font_override("font", UiKit.display_font())
+	btn.add_theme_font_size_override("font_size", 24)
+	btn.add_theme_color_override("font_color", Color(UiKit.BONE, 0.78))
+	btn.add_theme_color_override("font_outline_color", Color(UiKit.INK, 0.9))
+	btn.add_theme_constant_override("outline_size", 6)
+	var rest := StyleBoxEmpty.new()
+	rest.content_margin_left = 16
+	var lit := UiKit.flat(Color(UiKit.INK, 0.55))
+	lit.content_margin_left = 16
+	lit.border_color = UiKit.AMBER
+	lit.border_width_left = 4
+	btn.add_theme_stylebox_override("normal", rest)
+	btn.add_theme_stylebox_override("disabled", rest)
+	for state: String in ["hover", "pressed", "focus"]:
+		btn.add_theme_stylebox_override(state, lit)
+	btn.mouse_entered.connect(btn.grab_focus)
 	return btn
 
 func _apply_styled_button_appearance(btn: Button, font_size: int) -> void:
 	btn.add_theme_font_size_override("font_size", font_size)
-	btn.add_theme_color_override("font_color", Color(0.94, 0.87, 0.72))
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.20, 0.15, 0.09, 0.98)
-	normal.border_color = Color(0.66, 0.50, 0.29, 0.96)
-	normal.border_width_left = 2
-	normal.border_width_right = 2
-	normal.border_width_top = 2
-	normal.border_width_bottom = 2
-	normal.corner_radius_top_left = 5
-	normal.corner_radius_top_right = 5
-	normal.corner_radius_bottom_left = 5
-	normal.corner_radius_bottom_right = 5
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(0.27, 0.20, 0.11, 0.99)
-	hover.border_color = Color(0.82, 0.66, 0.39, 1.0)
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", hover)
-	btn.add_theme_stylebox_override("focus", hover)
+	UiKit.style_button(btn)
 
 func _continue_game() -> void:
 	if _load_pending:
 		return
-	_set_load_pending(true, "讀取中…正在進入存檔場景。")
+	_set_load_pending(true, "回到上次的地方……")
 	if not SaveManager.load_game(true, false):
 		_set_load_pending(false, "讀取失敗，仍留在標題畫面；請確認存檔後重試。")
 
@@ -227,7 +274,7 @@ func _show_new_game_confirmation() -> void:
 		new_game_confirmation = ConfirmationDialog.new()
 		new_game_confirmation.name = "NewGameConfirmation"
 		new_game_confirmation.title = "開始新旅程"
-		new_game_confirmation.dialog_text = "此裝置只有一個存檔槽。開始新旅程會重設目前旅程；原進度會在你按下「進入村莊」完成序章時被覆寫。要開始嗎？"
+		new_game_confirmation.dialog_text = "只有一個存檔。看完序章、按下「走出井」時，目前的進度會被覆寫。要重新開始嗎？"
 		new_game_confirmation.dialog_autowrap = true
 		new_game_confirmation.wrap_controls = true
 		new_game_confirmation.add_theme_stylebox_override("panel", _panel_style())
@@ -262,7 +309,7 @@ func _quit_game() -> void:
 func _show_intro() -> void:
 	# This presentation-only entry is also safe for isolated visual previews.
 	intro_active = true
-	AudioManager.play_music("intro")
+	AudioManager.play_music("prologue")
 
 	if title_layer == null or not is_instance_valid(title_layer):
 		title_layer = CanvasLayer.new()
@@ -272,18 +319,14 @@ func _show_intro() -> void:
 			child.queue_free()
 
 	var root := Control.new()
+	root.theme = UiKit.make_theme()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	title_layer.add_child(root)
-
-	var backdrop := ColorRect.new()
-	backdrop.color = Color(0.03, 0.036, 0.046, 0.72)
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(backdrop)
+	_add_world_art(root, Vector2(0.0, 1.0), 0.80)
 
 	intro_panel = Panel.new()
 	intro_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	intro_panel.custom_minimum_size = Vector2(980, 620)
-	intro_panel.add_theme_stylebox_override("panel", _panel_style())
+	intro_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	root.add_child(intro_panel)
 	var content := _add_panel_content(intro_panel)
 
@@ -292,60 +335,42 @@ func _show_intro() -> void:
 	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_theme_constant_override("separation", 14)
 	content.add_child(stack)
+	stack.add_child(UiKit.over_world(UiKit.label("序章　井又把你還了回來", 34, UiKit.BONE, true)))
+	var story := UiKit.over_world(UiKit.wrap(UiKit.label("你在井底醒來，身上的甲還在。有人放下繩子，繩子那頭是一雙很老的手。\n\n「醒了？」守井人看不見。她摸到你的面甲，摸到上面的十字，手停了一下。「這是第幾次了，我沒有數。」\n\n井裡沒有水，二十一年沒有了。你不記得自己的名字，只記得一句話：水在人在。\n\n井邊站著一個年輕的獵人，一直看著你的甲，沒有說話。", 18)))
+	story.add_theme_constant_override("line_spacing", 9)
+	stack.add_child(story)
+	var steps := PanelContainer.new()
+	steps.add_theme_stylebox_override("panel", UiKit.paper())
+	stack.add_child(steps)
+	var step_list := VBoxContainer.new()
+	step_list.add_theme_constant_override("separation", 6)
+	steps.add_child(step_list)
+	step_list.add_child(UiKit.label("天亮之後", 19, UiKit.PAPER_INK, true))
+	for line: String in ["按 J 看井約，接下「南渠復流」。", "走到南門，按 E 出發。", "路上得到的東西，要走回村門才是你的。"]:
+		step_list.add_child(UiKit.wrap(UiKit.label("·　" + line, 16, UiKit.PAPER_INK)))
 
-	var title := Label.new()
-	title.text = "序章｜先讓水回來"
-	title.add_theme_font_size_override("font_size", 28)
-	title.add_theme_color_override("font_color", Color(0.91, 0.83, 0.66))
-	stack.add_child(title)
-
-	_add_story_card(
-		stack,
-		"水泵的手輪空轉了一圈。維修艙響起艾達的聲音：「壓力又掉了。南門旁路還能接，主水源得另查。」\n\n艾倫把一截褪色的紅圍巾放到你面前。「我認得你，R-17。你撐住那道門，讓我和我媽柳青過去。但門外的水為什麼斷了，我不知道。」\n\n你的記憶停在撤離警報。艾倫收起圍巾：「先讓水回來。舊事，我們一起查。」",
-		16
-	)
-
-	var directions := Label.new()
-	directions.text = "先在村莊或公會按 [J] 接「南門旁路修復」。[M] 只查看地圖；走到村莊南門按 [E] 出發。\n\n第一趟：靠近回收隊按 [E] 起行，護送到繼電器，再依提示按住 [E] 接通臨時試運線、帶回讀數與水樣。第二趟：選暴露的中央公路或較長的掩蔽繞道，把正式替換接頭搬回。每趟都須走到返村門按 [E]，安全返村後才保留當趟成果。\n\n污染體 5 名與廢鐵 12 份是整章合計，可跨兩趟累積；兩趟行動及必需現場目標完成後，回村或公會按 [J] 查看進度並交付，老陳才會安裝接頭，艾達驗水後恢復有限細流。巴士名冊可選讀；[K] 查手記、[I] 整備、[C] 工坊。"
-	directions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	directions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	directions.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	directions.add_theme_font_size_override("font_size", 15)
-	directions.add_theme_color_override("font_color", Color(0.78, 0.72, 0.61))
-	stack.add_child(directions)
-	var controls := Label.new()
-	controls.text = "WASD 移動・移動中按下 Shift 閃避／按住 Shift 疾跑｜滑鼠左鍵主攻・右鍵遠程・Space 近戰"
-	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	controls.add_theme_font_size_override("font_size", 14)
-	controls.add_theme_color_override("font_color", Color(0.73, 0.69, 0.60))
-	stack.add_child(controls)
-
-	var enter_button := _make_styled_button("進入村莊，重接第一條水路")
+	var enter_button := _make_styled_button("走出井")
+	UiKit.style_button(enter_button, "primary")
+	enter_button.custom_minimum_size = Vector2(260, 50)
+	enter_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	enter_button.pressed.connect(_finish_intro_to_game)
 	stack.add_child(enter_button)
 	enter_button.grab_focus()
 
-	var hint := Label.new()
-	hint.text = "PageUp／PageDown 或滑鼠滾輪閱讀｜按 Enter 或點擊按鈕進入村莊；供水危機沒有倒數期限。"
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 13)
-	hint.add_theme_color_override("font_color", Color(0.70, 0.65, 0.55))
-	stack.add_child(hint)
 	_layout_title_screen()
 
 func _layout_title_screen() -> void:
 	var viewport_size := get_viewport_rect().size
 	if is_instance_valid(title_panel):
-		var title_size := Vector2(maxf(0.0, minf(720.0, viewport_size.x - 48.0)), maxf(0.0, minf(440.0, viewport_size.y - 48.0)))
+		var title_size := Vector2(maxf(0.0, minf(640.0, viewport_size.x - 48.0)), maxf(0.0, minf(440.0, viewport_size.y - 48.0)))
 		title_panel.custom_minimum_size = title_size
 		title_panel.size = title_size
-		title_panel.position = (viewport_size - title_size) * 0.5
+		title_panel.position = Vector2(clampf(viewport_size.x * 0.07, 24.0, 120.0), (viewport_size.y - title_size.y) * 0.62)
 	if is_instance_valid(intro_panel):
-		var intro_size := Vector2(maxf(0.0, minf(980.0, viewport_size.x - 48.0)), maxf(0.0, minf(620.0, viewport_size.y - 48.0)))
+		var intro_size := Vector2(maxf(0.0, minf(700.0, viewport_size.x - 48.0)), maxf(0.0, minf(620.0, viewport_size.y - 48.0)))
 		intro_panel.custom_minimum_size = intro_size
 		intro_panel.size = intro_size
-		intro_panel.position = (viewport_size - intro_size) * 0.5
+		intro_panel.position = Vector2(clampf(viewport_size.x * 0.06, 24.0, 110.0), (viewport_size.y - intro_size.y) * 0.5)
 	_layout_new_game_confirmation()
 
 func _layout_new_game_confirmation() -> void:
@@ -378,19 +403,6 @@ func _add_panel_content(panel: Panel) -> ScrollContainer:
 	margin.add_child(scroll)
 	return scroll
 
-func _add_story_card(parent: Control, text: String, font_size: int) -> Label:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _parchment_style())
-	parent.add_child(card)
-	var story := Label.new()
-	story.text = text
-	story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	story.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	story.add_theme_font_size_override("font_size", font_size)
-	story.add_theme_color_override("font_color", Color(0.19, 0.16, 0.12))
-	card.add_child(story)
-	return story
-
 func _finish_intro_to_game() -> void:
 	if not intro_active:
 		return
@@ -404,38 +416,6 @@ func _finish_intro_to_game() -> void:
 func _start_new_run_after_intro() -> void:
 	_finish_intro_to_game()
 
-func _panel_style() -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.052, 0.058, 0.068, 0.96)
-	style.border_color = Color(0.53, 0.40, 0.25, 0.98)
-	style.border_width_left = 2
-	style.border_width_right = 2
-	style.border_width_top = 5
-	style.border_width_bottom = 2
-	style.corner_radius_top_left = 4
-	style.corner_radius_top_right = 4
-	style.corner_radius_bottom_left = 4
-	style.corner_radius_bottom_right = 4
-	style.content_margin_left = 18
-	style.content_margin_right = 18
-	style.content_margin_top = 16
-	style.content_margin_bottom = 16
-	return style
+func _panel_style() -> StyleBoxTexture:
+	return UiKit.panel()
 
-func _parchment_style() -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.72, 0.64, 0.49, 0.98)
-	style.border_color = Color(0.43, 0.32, 0.20, 1.0)
-	style.border_width_left = 1
-	style.border_width_right = 1
-	style.border_width_top = 1
-	style.border_width_bottom = 1
-	style.corner_radius_top_left = 2
-	style.corner_radius_top_right = 2
-	style.corner_radius_bottom_left = 2
-	style.corner_radius_bottom_right = 2
-	style.content_margin_left = 14
-	style.content_margin_right = 14
-	style.content_margin_top = 10
-	style.content_margin_bottom = 10
-	return style

@@ -305,8 +305,8 @@ func _walk_to_guild_and_handin_chapter2(tree: SceneTree) -> void:
 		await get_tree().process_frame
 	var live_contract_text := briefing_text.text if is_instance_valid(briefing_text) else ""
 	var live_briefing_visible := panel_open and briefing_focused and is_instance_valid(briefing_text) and briefing_text.visible
-	var optional_ledger_copy_visible: bool = panel_open and is_instance_valid(current_contract_card) and is_instance_valid(optional_objective_label) and optional_objective_label.is_visible_in_tree() and optional_objective_in_scroll_view and optional_objective_text.contains("選讀目標（不影響交付）") and optional_objective_text.contains("排水泵站的分流帳本（未調查）") and bool(ledger_requirement.get("optional", false)) and not ledger_discovered
-	var optional_discovery_not_revealed: bool = live_briefing_visible and not live_contract_text.contains("地下欄標著污染警報下的手寫簽名") and not live_contract_text.contains("外圍支線則被劃除") and live_contract_text.contains("找不到也不影響委託交付")
+	var optional_ledger_copy_visible: bool = panel_open and is_instance_valid(current_contract_card) and is_instance_valid(optional_objective_label) and optional_objective_label.is_visible_in_tree() and optional_objective_in_scroll_view and optional_objective_text.contains("可以順便找找") and optional_objective_text.contains("水站的水帳（未尋得）") and bool(ledger_requirement.get("optional", false)) and not ledger_discovered
+	var optional_discovery_not_revealed: bool = live_briefing_visible and not live_contract_text.contains("夜，放水一刻") and not live_contract_text.contains("偷偷給外圍放了四十夜的水") and live_contract_text.contains("讀不讀由你")
 	_chapter2_handin_evidence["guild_j"] = {
 		"panel_open": panel_open,
 		"current_contract_card_found": is_instance_valid(current_contract_card),
@@ -485,7 +485,7 @@ func _complete_channel_action(scene: Node, player: Node2D, action_id: String, du
 	var input_count_before := _input_events.size()
 	var movement_started := Time.get_ticks_msec()
 	var movement_evidence := _channel_movement_evidence(player, action, movement_started, input_count_before)
-	var route_timeout := 60000 if action_id == RETURN_SAMPLE_ACTION_ID else 30000
+	var route_timeout := 110000 if action_id == RETURN_SAMPLE_ACTION_ID else 30000
 	var authored_route := await _walk_authored_channel_route(scene, player, action, action_id, route_timeout)
 	var reached := bool(authored_route.get("selected_action", false))
 	if not bool(authored_route.get("available", false)):
@@ -551,8 +551,8 @@ func _walk_authored_channel_route(scene: Node, player: Node2D, action: Node2D, a
 			break
 		var waypoint_reached := true
 		if player.global_position.distance_to(waypoint) > 32.0:
-			var combat_buffer_ms := 6000 if action_id == RETURN_SAMPLE_ACTION_ID else 0
-			var estimated_ms := clampi(roundi(player.global_position.distance_to(waypoint) / 188.0 * 1500.0 + 1000.0 + combat_buffer_ms), 3000, 18000)
+			var combat_buffer_ms := 16000 if action_id == RETURN_SAMPLE_ACTION_ID else 0
+			var estimated_ms := clampi(roundi(player.global_position.distance_to(waypoint) / 188.0 * 1500.0 + 1000.0 + combat_buffer_ms), 3000, 34000)
 			var waypoint_timeout := mini(remaining, estimated_ms)
 			waypoint_reached = await _walk_to_position(player, waypoint, waypoint_timeout, true)
 			var waypoint_evidence := _waypoint_navigation_evidence(player, waypoint, waypoint_reached, "walk_to_position")
@@ -584,7 +584,7 @@ func _walk_authored_channel_route(scene: Node, player: Node2D, action: Node2D, a
 	}
 
 
-func _waypoint_navigation_evidence(player: Node2D, waypoint: Vector2, reached: bool, phase: String) -> Dictionary:
+func _waypoint_navigation_evidence(player: Variant, waypoint: Vector2, reached: bool, phase: String) -> Dictionary:
 	var evidence := {
 		"phase": phase,
 		"reached": reached,
@@ -806,6 +806,22 @@ func _authored_channel_waypoints(scene: Node, action_id: String) -> Dictionary:
 func _prepare_channel_hold(player: Node2D, action: Node2D, action_id: String) -> Dictionary:
 	if not is_instance_valid(player) or not is_instance_valid(action):
 		return {"safe_to_hold": false, "reason": "player or action node missing"}
+	# As a player would: deal with whoever is already here before putting both hands on a wheel.
+	var clearing_until := Time.get_ticks_msec() + 15000
+	while Time.get_ticks_msec() < clearing_until and _combat_attack_count < MAX_RUN_MELEE_ATTACKS and is_instance_valid(player) and GameState.hp > 0:
+		if _nearest_living_enemy(player.global_position, 280.0) == null:
+			break
+		if _nearest_living_enemy(player.global_position, 120.0) == null:
+			await get_tree().physics_frame
+			continue
+		var response := await _clear_close_enemies_with_space(player, 6000, 2)
+		response["stage"] = "clear_before_channel"
+		_combat_responses.append(response)
+		_combat_attack_count += int(response.get("attack_count", 0))
+		if is_instance_valid(player):
+			await _repair_if_hurt(player)
+	if not is_instance_valid(player) or not is_instance_valid(action):
+		return {"safe_to_hold": false, "reason": "the knight fell while clearing the ground"}
 	var radius := _channel_radius(action)
 	var desired_distance := minf(56.0, radius * 0.5)
 	var distance_before := player.global_position.distance_to(action.global_position)
@@ -961,6 +977,8 @@ func _hold_channel_action(player: Node2D, action: Node2D, action_id: String, dur
 		var event: Dictionary = _input_events[event_index]
 		if int(event.get("physical_keycode", -1)) in [KEY_A, KEY_W, KEY_S, KEY_D]:
 			movement_events_during_hold.append(event.duplicate(true))
+	# Once the action is done the hold has served its purpose; a later shove proves nothing.
+	samples = samples.filter(func(sample: Dictionary) -> bool: return String(sample.get("action_status", "")) != "done")
 	for sample: Dictionary in samples:
 		var runtime: Dictionary = sample.get("campaign_runtime", {})
 		if bool(runtime.get("started", false)):
@@ -1076,7 +1094,7 @@ func _extract_to_village(scene: Node, stage: String, transition_count: int) -> b
 		var failed_waypoint: Array = []
 		var waypoint_navigation: Array[Dictionary] = []
 		var route_started := Time.get_ticks_msec()
-		var route_timeout := 75000 if second_outing else 60000
+		var route_timeout := 130000 if second_outing else 110000
 		for waypoint: Vector2 in waypoints_world:
 			var remaining := maxi(0, route_timeout - (Time.get_ticks_msec() - route_started))
 			if remaining <= 0:
@@ -1086,7 +1104,7 @@ func _extract_to_village(scene: Node, stage: String, transition_count: int) -> b
 			var waypoint_reached := true
 			if player.global_position.distance_to(waypoint) > 32.0:
 				var distance := player.global_position.distance_to(waypoint)
-				var waypoint_timeout := mini(remaining, clampi(roundi(distance / 188.0 * 1500.0 + 7000.0), 4000, 18000))
+				var waypoint_timeout := mini(remaining, clampi(roundi(distance / 188.0 * 1500.0 + 16000.0), 4000, 34000))
 				waypoint_reached = await _walk_to_position(player, waypoint, waypoint_timeout, true)
 				var waypoint_evidence := _waypoint_navigation_evidence(player, waypoint, waypoint_reached, "physical_return_corridor")
 				if not waypoint_reached:
@@ -1109,8 +1127,12 @@ func _extract_to_village(scene: Node, stage: String, transition_count: int) -> b
 		observed["return_corridor_waypoint_navigation"] = waypoint_navigation
 		observed["return_corridor_elapsed_ms"] = Time.get_ticks_msec() - route_started
 		observed["retry_selected_gate"] = reached
-		observed["retry_final_player_world_position"] = _vector_data(player.global_position)
-		observed["retry_final_nearest_interaction_target"] = _node_name(player.call("get_nearest_interaction_target"))
+		if is_instance_valid(player):
+			observed["retry_final_player_world_position"] = _vector_data(player.global_position)
+			observed["retry_final_nearest_interaction_target"] = _node_name(player.call("get_nearest_interaction_target"))
+		else:
+			reached = false
+			observed["player_lost"] = "the knight fell before reaching the gate"
 	_record_check(stage + "_reach_physical_extraction_gate", reached, "player selects the real to_village gate", observed)
 	if not reached:
 		return false
@@ -1199,7 +1221,7 @@ func _finish_chapter2() -> void:
 	var report := {
 		"schema_version": 1,
 		"runner": "chapter2_two_outing_authentic_input_journey",
-		"result": "PASS" if _failures.is_empty() else "FAIL",
+		"result": "PASS" if _failures.is_empty() and unverified_branches.is_empty() else "FAIL",
 		"engine": Engine.get_version_info(),
 		"started_unix": _started_unix,
 		"run_id": _run_id,

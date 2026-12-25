@@ -582,19 +582,19 @@ func _run() -> void:
 	var first_hud := _current_hud()
 	var first_debrief_role_label := first_hud.get("dialogue_role") as Label if is_instance_valid(first_hud) else null
 	var first_debrief_role := first_debrief_role_label.text if is_instance_valid(first_debrief_role_label) else ""
-	_record_check("first_extraction_opens_real_debrief", first_debrief_role == "撤離回報" and not debrief.is_empty(), "HUD debrief opened by SceneRouter after first extracted outing", {
+	_record_check("first_extraction_opens_real_debrief", first_debrief_role == "平安歸來" and not debrief.is_empty(), "HUD debrief opened by SceneRouter after first extracted outing", {
 		"dialogue_role": first_debrief_role,
 		"debrief": debrief
 	})
 	var first_debrief_ui := _dialogue_evidence()
 	var first_debrief_body := String(first_debrief_ui.get("body", ""))
-	_first_debrief_copy_valid = first_debrief_role == "撤離回報" and bool(first_debrief_ui.get("dialogue_visible", false)) and first_debrief_body.contains("不能長期供水") and first_debrief_body.contains("正式替換接頭仍留在外線") and first_debrief_body.contains("村井仍照配水表輪供")
+	_first_debrief_copy_valid = first_debrief_role == "平安歸來" and bool(first_debrief_ui.get("dialogue_visible", false)) and first_debrief_body.contains("一瓶水放在井邊") and first_debrief_body.contains("斷渠缺一只青銅接頭") and first_debrief_body.contains("艾達還在聽")
 	_record_check("first_actual_debrief_distinguishes_temporary_test_connector_location_and_unchanged_rationing", _first_debrief_copy_valid, "live first-outing HUD debrief says the test circuit is not long-term supply, the formal connector remains outside, and rationing continues", {
 		"dialogue_role": first_debrief_role,
 		"dialogue_visible": first_debrief_ui.get("dialogue_visible", false),
-		"requires_non_long_term_supply": "不能長期供水",
-		"requires_formal_connector_still_outside": "正式替換接頭仍留在外線",
-		"requires_rationing_unchanged": "村井仍照配水表輪供",
+		"requires_non_long_term_supply": "一瓶水放在井邊",
+		"requires_formal_connector_still_outside": "斷渠缺一只青銅接頭",
+		"requires_rationing_unchanged": "艾達還在聽",
 		"body": first_debrief_body
 	})
 	_first_outing_saved_evidence = _isolated_save_evidence()
@@ -856,13 +856,13 @@ func _continue_second_outing_and_handin(tree: SceneTree) -> void:
 	var second_debrief_role := second_debrief_role_label.text if is_instance_valid(second_debrief_role_label) else ""
 	var second_debrief_ui := _dialogue_evidence()
 	var second_debrief_body := String(second_debrief_ui.get("body", ""))
-	_second_debrief_copy_valid = second_debrief_role == "撤離回報" and bool(second_debrief_ui.get("dialogue_visible", false)) and second_debrief_body.contains("帶回替換接頭") and second_debrief_body.contains("井水仍按表輪供") and second_debrief_body.contains("按 [J] 交付") and GameState.active_quest_id == FIRST_CONTRACT_ID and not GameState.completed_quests.has(FIRST_CONTRACT_ID)
+	_second_debrief_copy_valid = second_debrief_role == "平安歸來" and bool(second_debrief_ui.get("dialogue_visible", false)) and second_debrief_body.contains("接頭進了鐵匠鋪") and second_debrief_body.contains("他師父鑄的") and second_debrief_body.contains("按 [J] 交差") and GameState.active_quest_id == FIRST_CONTRACT_ID and not GameState.completed_quests.has(FIRST_CONTRACT_ID)
 	_record_check("second_actual_debrief_says_connector_returned_but_rationing_and_handin_remain", _second_debrief_copy_valid, "live second-outing HUD debrief says the connector was returned, rationing remains, and the first contract is still awaiting Guild delivery", {
 		"dialogue_role": second_debrief_role,
 		"dialogue_visible": second_debrief_ui.get("dialogue_visible", false),
-		"requires_connector_returned": "帶回替換接頭",
-		"requires_rationing_unchanged": "井水仍按表輪供",
-		"requires_delivery_still_pending": "按 [J] 交付",
+		"requires_connector_returned": "接頭進了鐵匠鋪",
+		"requires_rationing_unchanged": "他師父鑄的",
+		"requires_delivery_still_pending": "按 [J] 交差",
 		"active_quest_id": GameState.active_quest_id,
 		"contract_already_completed": GameState.completed_quests.has(FIRST_CONTRACT_ID),
 		"body": second_debrief_body
@@ -891,7 +891,7 @@ func _continue_second_outing_and_handin(tree: SceneTree) -> void:
 		"hp": GameState.hp,
 		"death_pending": GameState.death_pending
 	})
-	if not _second_outing_completed or not _second_debrief_copy_valid or not GameState.is_active_quest_ready() or second_debrief.is_empty() or second_debrief_role != "撤離回報":
+	if not _second_outing_completed or not _second_debrief_copy_valid or not GameState.is_active_quest_ready() or second_debrief.is_empty() or second_debrief_role != "平安歸來":
 		return
 	_second_outing_saved_evidence = _isolated_save_evidence()
 	var saved_second_ledger: Dictionary = _second_outing_saved_evidence.get("expedition", {})
@@ -996,14 +996,14 @@ func _walk_to_guild_and_handin(tree: SceneTree) -> void:
 		await get_tree().process_frame
 	var live_contract_description := active_briefing_text.text if is_instance_valid(active_briefing_text) else ""
 	var live_contract_description_visible := live_contract_panel_open and briefing_focus_reached and is_instance_valid(active_briefing_text) and active_briefing_text.visible
-	_j_contract_copy_valid = live_contract_description_visible and live_contract_description.contains("擊退污染體 5 名與收集廢鐵 12 份是整章合計") and live_contract_description.contains("可跨兩趟累積")
+	_j_contract_copy_valid = live_contract_description_visible and live_contract_description.contains("擊倒怪物 5 名、拾回碎鐵 12 份") and live_contract_description.contains("兩趟合計")
 	_record_check("live_J_contract_terms_explicitly_define_5_kills_and_12_scrap_across_both_outings", _j_contract_copy_valid, "opened Guild J panel and expanded its real active-contract text stating both thresholds are chapter totals that can accumulate across two trips", {
 		"panel_open": live_contract_panel_open,
 		"briefing_toggle_found": is_instance_valid(active_briefing_toggle),
 		"briefing_toggle_focus_reached": briefing_focus_reached,
 		"briefing_text_visible": live_contract_description_visible,
-		"requires_chapter_total_text": "擊退污染體 5 名與收集廢鐵 12 份是整章合計",
-		"requires_two_outings_text": "可跨兩趟累積",
+		"requires_chapter_total_text": "擊倒怪物 5 名、拾回碎鐵 12 份",
+		"requires_two_outings_text": "兩趟合計",
 		"visible_live_J_contract_text": live_contract_description
 	})
 	if live_contract_panel_open:
@@ -1696,6 +1696,10 @@ func _walk_into_interaction_range(player: Node2D, target: Node2D, timeout_ms: in
 		if not is_instance_valid(player) or not is_instance_valid(target):
 			_set_movement_keys([])
 			return false
+		await _repair_if_hurt(player)
+		if not is_instance_valid(player):
+			_set_movement_keys([])
+			return false
 		if monitor_nearby_combat and GameState.hp > 0 and not GameState.death_pending and _combat_attack_count < MAX_RUN_MELEE_ATTACKS:
 			var close_enemy := _nearest_living_enemy(player.global_position, 120.0)
 			if close_enemy != null:
@@ -2075,7 +2079,7 @@ func _follow_escort_action(player: Node2D, action: Node2D, timeout_ms: int) -> D
 			})
 			last_sample_time = now
 		var wait_reason := String(action.get("_wait_reason"))
-		if wait_reason == "清除護送者附近敵人" and now - last_combat_response_time >= 800 and escort_attack_count < 8 and escort_combat_response_count < 4:
+		if wait_reason == "他們附近有怪物" and now - last_combat_response_time >= 800 and escort_attack_count < 8 and escort_combat_response_count < 4:
 			var remaining_for_combat := maxi(1, timeout_ms - (now - started))
 			var attack_limit := mini(3, 8 - escort_attack_count)
 			var combat_response := await _engage_escort_blocker_with_space(player, actor, mini(8500, remaining_for_combat), attack_limit)
@@ -2149,6 +2153,15 @@ func _focus_button_with_tab(target: Button, max_tab_presses: int) -> bool:
 	return get_viewport().gui_get_focus_owner() == target
 
 
+# Use a field repair the way a player would: stop, press R, wait out the injection.
+func _repair_if_hurt(player: Node2D) -> void:
+	if not is_instance_valid(player) or GameState.hp * 2 > GameState.get_max_hp() or not GameState.can_use_repair():
+		return
+	_set_movement_keys([])
+	await _tap_key(KEY_R, "R: field repair below half armour")
+	await get_tree().create_timer(0.7).timeout
+
+
 func _walk_to_position(player: Node2D, destination: Vector2, timeout_ms: int, monitor_nearby_combat: bool = false) -> bool:
 	if not is_instance_valid(player):
 		_set_movement_keys([])
@@ -2172,6 +2185,10 @@ func _walk_to_position(player: Node2D, destination: Vector2, timeout_ms: int, mo
 		_set_movement_keys(movement_keys)
 		await get_tree().physics_frame
 		await get_tree().process_frame
+		if not is_instance_valid(player):
+			_set_movement_keys([])
+			return false
+		await _repair_if_hurt(player)
 		if not is_instance_valid(player):
 			_set_movement_keys([])
 			return false
@@ -2223,6 +2240,17 @@ func _hold_key_for_seconds(key_code: int, duration: float, description: String) 
 		await get_tree().process_frame
 	_send_key(key_code, false, description)
 	await get_tree().process_frame
+
+
+var focus_losses := 0
+
+func _notification(what: int) -> void:
+	# Godot releases every held key when its window loses focus. Forget ours too, so the
+	# next step presses them again; a person using the desktop must not fail the journey.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		focus_losses += 1
+		print("[JOURNEY] window focus lost (%d), held keys re-armed" % focus_losses)
+		_held_keys.clear()
 
 
 func _set_movement_keys(keys: Array[int]) -> void:

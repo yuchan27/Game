@@ -376,7 +376,7 @@ func _check_enemy_projectile_damage() -> void:
 		return
 	var player := players[0]
 	var hp_before := GameState.hp
-	var expected_damage: int = max(1, 9 - GameState.get_stat_bonus("defense"))
+	var expected_damage := GameState.mitigated_damage(9)
 	var pool := pools[0]
 	_expect(pool.fire_projectile(player.global_position - Vector2(28, 0), Vector2.RIGHT, 9, "player"), "enemy projectile can be fired at player group")
 	await get_tree().process_frame
@@ -385,6 +385,10 @@ func _check_enemy_projectile_damage() -> void:
 	if projectile != null:
 		projectile._on_body_entered(player)
 	_expect(GameState.hp == hp_before - expected_damage, "enemy projectile damages player after armor reduction")
+	var worn: String = String(GameState.equipment.get("armor", ""))
+	GameState.equipment["armor"] = "core_power_armor"
+	_expect(GameState.mitigated_damage(20) >= 6 and GameState.mitigated_damage(20) < 20, "the heaviest armour softens a blow without erasing it")
+	GameState.equipment["armor"] = worn
 	instance.queue_free()
 	await get_tree().process_frame
 

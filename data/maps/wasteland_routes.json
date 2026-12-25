@@ -1,7 +1,8 @@
 {
   "routes": {
     "scrap_highway": {
-      "name": "南門：廢鐵公路",
+      "threat": {"hp": 1.0, "damage": 1.0},
+      "name": "南門：折旗古道",
       "return_gate_position": [0.5, 0.07],
       "size_tiles": [
         224,
@@ -248,7 +249,7 @@
         {
           "event": "supply_cache",
           "draft_id": "scrap_highway_early",
-          "name": "折旗車隊補給站",
+          "name": "折旗車隊補給處",
           "position": [
             0.22,
             0.64
@@ -263,7 +264,7 @@
             "ammo": 12,
             "scrap": 18
           },
-          "description": "折斷的軍旗底下，還藏著未拆封的行軍物資。"
+          "description": "軍旗折了，旗下的箱子還封著。"
         },
         {
           "event": "broken_robot",
@@ -283,7 +284,7 @@
             "alloy_plate": 3,
             "broken_coil": 3
           },
-          "description": "從守衛圍住的熔爐殘骸回收可用的鍛造材料。"
+          "description": "熔爐早就冷了，爐底凝著一層能用的好鋼。"
         },
         {
           "event": "toxic_pool",
@@ -302,7 +303,7 @@
             "mutant_core": 2,
             "bio_crystal": 2
           },
-          "description": "替石塚驅散污染體，取回碑下封存的護衛核心。"
+          "description": "石頭是一塊一塊堆上去的。最底下那塊壓著一枚穢核。"
         }
       ],
       "direction": "south",
@@ -311,7 +312,7 @@
       "tile_theme": "road",
       "hazard_type": "scorched_zone",
       "weather": "dust_wind",
-      "notice": "進入南門廢鐵公路。沿破柏油主幹道前進，調查中央巴士上的撤離名冊。",
+      "notice": "折旗古道。沿大路走，看見鏽死的鐵獸就停一停，裡面有本名冊。",
       "enemy_mix": [
         "scrap_biter",
         "rust_brute",
@@ -379,7 +380,8 @@
       }
     },
     "toxic_marsh": {
-      "name": "西門：毒沼排水區",
+      "threat": {"hp": 1.1, "damage": 1.1},
+      "name": "西門：沉鐘沼",
       "return_gate_position": [0.45, 0.07],
       "size_tiles": [
         208,
@@ -579,7 +581,7 @@
             "mutant_herb": 6,
             "acid_sac": 2
           },
-          "description": "沉船的藥箱已生出新根，仍能提煉出淨化材料。"
+          "description": "藥箱沉在水裡，根從箱縫長了出來。"
         },
         {
           "event": "broken_robot",
@@ -599,11 +601,11 @@
             "bio_crystal": 4,
             "mutant_core": 1
           },
-          "description": "擊碎盤踞者後，祭壇露出未被污染的晶核。"
+          "description": "有人在這裡求過水。供桌底下的晶塊還是乾淨的。"
         },
         {
           "event": "toxic_pool",
-          "name": "鐘沉舊堤儲藏室",
+          "name": "鐘沉舊堤倉房",
           "position": [
             0.45,
             0.21
@@ -618,7 +620,7 @@
             "ammo": 16,
             "alloy_plate": 3
           },
-          "description": "舊堤的警鐘已啞，守堤者留下的備用彈藥仍然乾燥。"
+          "description": "守堤的人走得很急，火藥還包在油紙裡。"
         }
       ],
       "direction": "west",
@@ -627,7 +629,7 @@
       "tile_theme": "toxic",
       "hazard_type": "acid_pool",
       "weather": "spore_mist",
-      "notice": "進入毒沼排水區。沿金屬格柵棧道前進，調查泵站留下的分流帳本。",
+      "notice": "沉鐘沼。走棧道，別跟著燈走。水站裡有本水帳。",
       "enemy_mix": [
         "toxic_runner",
         "spore_gunner",
@@ -695,7 +697,8 @@
       }
     },
     "crystal_scar": {
-      "name": "北門：紫晶裂隙",
+      "threat": {"hp": 1.35, "damage": 1.35},
+      "name": "北門：紫晶裂谷",
       "return_gate_position": [0.5, 0.06],
       "size_tiles": [
         216,
@@ -884,7 +887,7 @@
             "amethyst_gem": 4,
             "alloy_plate": 2
           },
-          "description": "礦工留下的鑿痕指向一層仍可開採的紫晶。"
+          "description": "鑿痕停在半途，後面還有一整層紫晶。"
         },
         {
           "event": "broken_robot",
@@ -904,7 +907,7 @@
             "bio_crystal": 4,
             "mutant_core": 2
           },
-          "description": "回波平息後，祭壇不再吞噬靠近者的聲音。"
+          "description": "石頭安靜下來之後，你聽見了自己的腳步。"
         },
         {
           "event": "toxic_pool",
@@ -923,7 +926,7 @@
             "amethyst_gem": 5,
             "ammo": 18
           },
-          "description": "晶庭的封匣裡仍有前代探索者留下的遠征儲備。"
+          "description": "封匣上刻著一行字：給下一個走到這裡的人。"
         }
       ],
       "direction": "north",
@@ -932,7 +935,7 @@
       "tile_theme": "crystal",
       "hazard_type": "crystal_pulse",
       "weather": "crystal_aurora",
-      "notice": "進入紫晶裂隙。沿晶脈調查紫晶中的求救回波，並留意深處的吞噬核心前哨。",
+      "notice": "紫晶裂谷。跟著晶脈走，石頭裡會有聲音。",
       "enemy_mix": [
         "spore_gunner",
         "rot_wing",
@@ -1000,7 +1003,8 @@
       }
     },
     "old_factory": {
-      "name": "東門：舊工廠外圍",
+      "threat": {"hp": 1.6, "damage": 1.7},
+      "name": "東門：不熄爐",
       "return_gate_position": [0.5, 0.08],
       "size_tiles": [
         224,
@@ -1008,7 +1012,7 @@
       ],
       "regions": [
         {
-          "name": "熄火檢查口",
+          "name": "熄火關卡",
           "center": [
             0.5,
             0.88
@@ -1022,14 +1026,14 @@
           ]
         },
         {
-          "name": "鐵棺轉運站",
+          "name": "鐵棺轉運場",
           "center": [
             0.77,
             0.55
           ]
         },
         {
-          "name": "無光動力廳",
+          "name": "無光鍛廳",
           "center": [
             0.5,
             0.2
@@ -1188,12 +1192,12 @@
             "alloy_plate": 5,
             "scrap": 24
           },
-          "description": "餘溫早已散盡，鑄模裡仍留下成批合金。"
+          "description": "模子裡的鋼板鑄好了，二十一年沒有人來取。"
         },
         {
           "event": "broken_robot",
           "draft_id": "old_factory_late",
-          "name": "鐵棺轉運站",
+          "name": "鐵棺轉運場",
           "position": [
             0.77,
             0.55
@@ -1208,11 +1212,11 @@
             "precision_chip": 4,
             "ammo": 18
           },
-          "description": "拆開被守衛封鎖的貨櫃，找回控制晶片和軍規彈藥。"
+          "description": "鐵櫃排得像棺材。撬開一口，裡面是矢彈和古鑰片。"
         },
         {
           "event": "toxic_pool",
-          "name": "無光動力廳",
+          "name": "無光鍛廳",
           "position": [
             0.5,
             0.2
@@ -1227,7 +1231,7 @@
             "dynamo_core": 3,
             "mutant_core": 2
           },
-          "description": "停止巡守的機兵終於讓出仍可回收的動力模組。"
+          "description": "巡守的東西停下來了，胸口還溫著一枚爐心。"
         }
       ],
       "direction": "east",
@@ -1236,7 +1240,7 @@
       "tile_theme": "factory",
       "hazard_type": "steam_vent",
       "weather": "industrial_smog",
-      "notice": "進入舊工廠外圍。沿控制走廊調查核心黑盒，確認反應爐自毀前的命令。",
+      "notice": "不熄爐。沿爐廊往裡走，鐘聲會越來越響。黑匣嵌在爐壁上。",
       "enemy_mix": [
         "mech_husk",
         "rust_brute",
@@ -1305,8 +1309,9 @@
       }
     },
     "ruined_metropolis": {
+      "threat": {"hp": 1.9, "damage": 2.0},
       "return_gate_position": [0.5, 0.07],
-      "name": "東南：崩塌都心區",
+      "name": "東南：白塔廢都",
       "size_tiles": [
         232,
         192
@@ -1334,7 +1339,7 @@
           ]
         },
         {
-          "name": "黑燈守望台",
+          "name": "黑燈守望臺",
           "center": [
             0.5,
             0.2
@@ -1501,7 +1506,7 @@
         {
           "event": "supply_cache",
           "draft_id": "ruined_metropolis_early",
-          "name": "弔鐘廣場軍械點",
+          "name": "弔鐘廣場軍械庫",
           "position": [
             0.25,
             0.62
@@ -1516,7 +1521,7 @@
             "ammo": 22,
             "alloy_plate": 4
           },
-          "description": "鐘聲消失的廣場，還藏著最後一班撤退守軍的物資。"
+          "description": "最後一班守軍把東西疊得很整齊，然後走了。"
         },
         {
           "event": "broken_robot",
@@ -1536,11 +1541,11 @@
             "mutant_herb": 8,
             "bio_crystal": 4
           },
-          "description": "從坍塌的診療櫃取回藥草，留給仍在地表的人。"
+          "description": "藥櫃倒了，草還活著，從抽屜裡長出來。"
         },
         {
           "event": "toxic_pool",
-          "name": "黑燈守望台",
+          "name": "黑燈守望臺",
           "position": [
             0.5,
             0.2
@@ -1555,7 +1560,7 @@
             "precision_chip": 5,
             "dynamo_core": 2
           },
-          "description": "熄滅的探照燈底下，守望者的備用電路仍然完整。"
+          "description": "燈滅了。守燈人把備用的銅圈留在椅子上。"
         }
       ],
       "direction": "southeast",
@@ -1564,7 +1569,7 @@
       "tile_theme": "metropolis",
       "hazard_type": "radiation_zone",
       "weather": "ash_fall",
-      "notice": "進入崩塌都心區。沿中央下沉街口進入檔案庫，尋找完整的撤離名冊。",
+      "notice": "白塔廢都。從下沉的街口進書庫，名冊在塔底。",
       "enemy_mix": [
         "mech_husk",
         "spore_gunner",
@@ -1633,8 +1638,9 @@
       }
     },
     "underground_facility": {
+      "threat": {"hp": 2.3, "damage": 2.4},
       "return_gate_position": [0.5, 0.06],
-      "name": "西北：地底研究設施",
+      "name": "西北：深閘",
       "size_tiles": [
         208,
         192
@@ -1648,21 +1654,21 @@
           ]
         },
         {
-          "name": "冷灰樣本庫",
+          "name": "冷灰藏庫",
           "center": [
             0.23,
             0.62
           ]
         },
         {
-          "name": "禁閉動力室",
+          "name": "禁閉爐室",
           "center": [
             0.76,
             0.44
           ]
         },
         {
-          "name": "寂靜觀測廳",
+          "name": "寂靜觀水廳",
           "center": [
             0.5,
             0.2
@@ -1818,7 +1824,7 @@
         {
           "event": "supply_cache",
           "draft_id": "underground_facility_early",
-          "name": "冷灰樣本庫",
+          "name": "冷灰藏庫",
           "position": [
             0.23,
             0.62
@@ -1833,12 +1839,12 @@
             "amethyst_gem": 5,
             "acid_sac": 4
           },
-          "description": "隔離容器依然密封，留下足以改造裝備的研究樣本。"
+          "description": "罈口封著蠟，裡面的蝕囊還會動。"
         },
         {
           "event": "broken_robot",
           "draft_id": "underground_facility_late",
-          "name": "禁閉動力室",
+          "name": "禁閉爐室",
           "position": [
             0.76,
             0.44
@@ -1853,11 +1859,11 @@
             "dynamo_core": 4,
             "precision_chip": 4
           },
-          "description": "解除封鎖後，將備援動力帶回仍需供電的村莊。"
+          "description": "爐室從外面上了鎖。裡面的爐心一直沒有熄。"
         },
         {
           "event": "toxic_pool",
-          "name": "寂靜觀測廳",
+          "name": "寂靜觀水廳",
           "position": [
             0.5,
             0.2
@@ -1872,7 +1878,7 @@
             "mutant_core": 3,
             "ammo": 24
           },
-          "description": "觀測者留下的密匣已能開啟，裡面是最後的遠征儲備。"
+          "description": "觀水的人在這裡坐了很久，留下一匣給後來的人。"
         }
       ],
       "direction": "northwest",
@@ -1881,7 +1887,7 @@
       "tile_theme": "facility",
       "hazard_type": "shock_grid",
       "weather": "cryo_haze",
-      "notice": "進入地底研究設施。沿中控脊線調查 R-17 的最後記憶，並解除失控守衛。",
+      "notice": "深閘。沿中軸往下走，水聲在最底下。",
       "enemy_mix": [
         "mech_husk",
         "toxic_runner",

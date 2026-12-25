@@ -36,6 +36,7 @@ func _run_all() -> void:
 	await get_tree().process_frame
 	_run_quest_regressions()
 	_run_free_order_story_regression()
+	_run_echo_regression()
 	_run_full_contract_progression_cycle()
 	_run_campaign_outing_regressions()
 	_run_save_validation_regressions()
@@ -195,7 +196,7 @@ func _run_full_contract_progression_cycle() -> void:
 				event_host.set("route_id", event_route)
 				event_host.call("_on_event_interacted", "event:%s:%s" % [event_route, event_id])
 				if event_id == "story_scrap_manifest":
-					_expect(GameState.story_dialogue_for_npc(DataRegistry.get_npc("wasteland_survivor")).contains("巴士名冊"), "NPC story dialogue reflects the first discovered route clue")
+					_expect(GameState.story_dialogue_for_npc(DataRegistry.get_npc("wasteland_survivor")).contains("名冊"), "NPC story dialogue reflects the first discovered route clue")
 		for _index in range(boss_target):
 			GameState.record_enemy_defeated(true)
 		for _index in range(max(0, enemy_target - boss_target)):
@@ -229,7 +230,7 @@ func _run_full_contract_progression_cycle() -> void:
 		_expect(completed and GameState.completed_quests.has(quest_id), "contract reward delivered in sequence: " + quest_id)
 		var completion_text := GameState.quest_completion_story(quest_id)
 		if not completion_text.is_empty():
-			_expect(last_dialogue_speaker == "米婭" and last_dialogue_role == "委託回報" and last_dialogue_message.contains(completion_text), "quest completion presents its authored story beat: " + quest_id)
+			_expect(last_dialogue_speaker == "米婭" and last_dialogue_role == "差事回報" and last_dialogue_message.contains(completion_text), "quest completion presents its authored story beat: " + quest_id)
 		var inventory_after_completion := GameState.inventory.duplicate(true)
 		var xp_after_completion := GameState.xp
 		var level_after_completion := GameState.level
@@ -250,11 +251,44 @@ func _run_full_contract_progression_cycle() -> void:
 		if quest_id == "metropolis_archive":
 			_expect(GameState.is_story_event_unlocked("story_facility_memory"), "facility discovery unlocks when the city archive contract is complete")
 		if quest_id == "facility_memory":
-			_expect(GameState.get_story_summary().begins_with("劇情線索：6/6"), "completing the six-route campaign records every chapter discovery")
+			_expect(GameState.get_story_summary().begins_with("手記：6/6"), "completing the six-route campaign records every chapter discovery")
 			var final_water_dialogue := GameState.story_dialogue_for_npc(DataRegistry.get_npc("repair_robot"))
-			_expect(final_water_dialogue.contains("按表穩定接水") and final_water_dialogue.contains("水量仍有限"), "NPC dialogue closes the arc after the facility chapter")
+			_expect(final_water_dialogue.contains("沒有人在叫你了") and final_water_dialogue.contains("這麼安靜"), "NPC dialogue closes the arc after the facility chapter")
 	event_host.free()
 	GameState.reset_new_run(false)
+
+func _run_echo_regression() -> void:
+	GameState.reset_new_run(false)
+	GameState.current_scene_id = "wasteland"
+	GameState.current_route_id = "scrap_highway"
+	GameState.begin_expedition()
+	var banked := int(GameState.inventory.get("scrap", 0))
+	GameState.player_position = Vector2(1200, 900)
+	GameState.add_field_item("scrap", 9)
+	GameState.settle_expedition(false)
+	var left := GameState.route_echo("scrap_highway")
+	_expect(int(left.get("haul", {}).get("scrap", 0)) == 5 and int(GameState.inventory.get("scrap", 0)) == banked, "a lost journey leaves half of its haul where the knight fell")
+	_expect(GameState.route_echo("toxic_marsh").is_empty(), "an echo belongs to the road it happened on")
+	GameState.begin_expedition()
+	GameState.settle_expedition(false)
+	_expect(not GameState.route_echo("scrap_highway").is_empty(), "dying empty-handed keeps the older echo")
+	GameState.current_scene_id = "village"
+	var saved: Dictionary = GameState.get_save_data()
+	_expect(GameState.is_save_data_valid(saved), "a save with an echo is valid")
+	var broken := saved.duplicate(true)
+	broken["expedition"]["echo"]["haul"]["scrap"] = -3
+	_expect(not GameState.is_save_data_valid(broken), "a forged echo is rejected")
+	var older := saved.duplicate(true)
+	older["expedition"].erase("echo")
+	_expect(GameState.is_save_data_valid(older), "saves made before echoes still load")
+	GameState.load_save_data(saved)
+	_expect(not GameState.route_echo("scrap_highway").is_empty(), "the echo survives saving and loading")
+	GameState.current_scene_id = "wasteland"
+	GameState.begin_expedition()
+	GameState.reclaim_echo()
+	_expect(GameState.route_echo("scrap_highway").is_empty() and GameState.quest_item_count("scrap") == banked + 5, "putting the echo to rest returns its haul to the current journey once")
+	GameState.reset_new_run(false)
+
 
 func _run_free_order_story_regression() -> void:
 	GameState.reset_new_run(false)
@@ -263,15 +297,15 @@ func _run_free_order_story_regression() -> void:
 	var first_outing_dialogue := GameState.story_dialogue_for_npc(DataRegistry.get_npc("repair_robot"))
 	_expect(accepted, "chapter two remains available before chapter one in the free-order opening")
 	_expect(
-		first_outing_dialogue.contains("泵站") and not first_outing_dialogue.contains("南門只驗過") and not first_outing_dialogue.contains("首股試水"),
+		first_outing_dialogue.contains("沉鐘沼") and not first_outing_dialogue.contains("南渠"),
 		"the first pump-station briefing does not assume the southern-gate sample happened"
 	)
 	var guild_hint := GameState.get_journey_hint()
-	_expect(guild_hint.contains("出擊門按 [E]") and guild_hint.contains("[M] 查看地圖"), "guild route guidance separates map viewing from gate interaction")
+	_expect(guild_hint.contains("大門按 [E]") and not guild_hint.contains("[M]"), "guild route guidance names the gate and never presents the map as travel")
 	GameState.current_scene_id = "wasteland"
 	GameState.current_route_id = "toxic_marsh"
 	var field_hint := GameState.get_journey_hint()
-	_expect(field_hint.contains("上游取樣口") and field_hint.contains("[M] 查看地圖標記"), "field guidance names the active sample marker and uses M only for the map")
+	_expect(field_hint.contains("上游水口") and field_hint.contains("位置看 [M]"), "field guidance names the active sample marker and uses M only for the map")
 	GameState.reset_new_run(false)
 
 func _run_campaign_outing_regressions() -> void:
@@ -365,9 +399,9 @@ func _run_campaign_outing_regressions() -> void:
 	_expect(flow_succeeded, "campaign outings complete in authored order")
 	_expect(completed_action_count == 25, "all twenty-five campaign actions complete through GameState APIs")
 	if flow_succeeded and completed_action_count == 25:
-		_expect(GameState.get_story_summary().begins_with("劇情線索：6/6"), "six extracted route clues complete the story record")
+		_expect(GameState.get_story_summary().begins_with("手記：6/6"), "six extracted route clues complete the story record")
 		var final_water_dialogue := GameState.story_dialogue_for_npc(DataRegistry.get_npc("repair_robot"))
-		_expect(final_water_dialogue.contains("按表穩定接水") and final_water_dialogue.contains("水量仍有限"), "final chapter dialogue reflects the restored limited supply")
+		_expect(final_water_dialogue.contains("沒有人在叫你了") and final_water_dialogue.contains("這麼安靜"), "final chapter dialogue reflects the restored limited supply")
 	if GameState.has_active_expedition():
 		GameState.settle_expedition(false)
 	GameState.reset_new_run(false)
@@ -413,9 +447,9 @@ func _run_return_gate_story_continuity_regressions() -> void:
 	var ch1b_instruction := String(ch1b_carry.get("instruction", ""))
 	var ch1b_result := String(ch1b_carry.get("result_text", ""))
 	_expect(
-		ch1b_instruction.contains("實際回村門按 E")
-		and ch1b_result.contains("尚未撤離")
-		and ch1b_result.contains("回村門靠近按 E"),
+		ch1b_instruction.contains("北邊的回村門")
+		and ch1b_result.contains("這一趟才算完")
+		and ch1b_result.contains("按 E 進村"),
 		"chapter 1B carry text leaves extraction pending until E at the physical gate"
 	)
 
@@ -431,13 +465,13 @@ func _run_return_gate_story_continuity_regressions() -> void:
 		and not relay_waypoints.is_empty()
 		and relay_waypoints.back() == [0.5, 0.83]
 		and relay_position == [0.5, 0.83]
-		and String(ch3b_defend.get("name", "")).contains("南側入口"),
+		and String(ch3b_carry.get("instruction", "")).contains("南側石臺"),
 		"chapter 3B keeps the relay defense at the authored south-entry site"
 	)
 	_expect(
-		String(ch3b_outing.get("briefing", "")).contains("北側遠端回村門按 E")
-		and ch3b_result.contains("北側遠端回村門")
-		and ch3b_result.contains("靠近按 E"),
+		String(ch3b_outing.get("briefing", "")).contains("北邊的村門")
+		and ch3b_result.contains("主路往北")
+		and ch3b_result.contains("村門按 E 回村"),
 		"chapter 3B post-defense text directs the player to the separate far-side return gate"
 	)
 
@@ -867,7 +901,7 @@ func _run_route_scoped_event_save_regression() -> void:
 	wasteland.call("_on_event_interacted", "event:crystal_scar:story_crystal_echo")
 	var story_event_id := "crystal_scar:story_crystal_echo"
 	_expect(GameState.has_story_discovery("crystal_scar", "story_crystal_echo"), "route story event is recognized through the shared discovery state")
-	_expect(GameState.get_story_summary().begins_with("劇情線索：1/6"), "the story summary counts the six route chapters from saved discoveries")
+	_expect(GameState.get_story_summary().begins_with("手記：1/6"), "the story summary counts the six route chapters from saved discoveries")
 	GameState.discovered_events.clear()
 	var story_loaded := SaveManager.load_game(false, false, test_save_path)
 	_expect(story_loaded and GameState.discovered_events.has(story_event_id), "story discovery persists across the existing save format")
@@ -956,7 +990,7 @@ func _run_pending_death_cancellation_regressions() -> void:
 	GameState.take_damage(10)
 	GameState.reset_new_run(false)
 	GameState.current_scene_id = "guild"
-	await get_tree().create_timer(1.4).timeout
+	await get_tree().create_timer(GameState.DEATH_SCENE_SECONDS + 0.15).timeout
 	_expect(GameState.current_scene_id == "guild" and GameState.hp == GameState.get_max_hp() and not GameState.death_pending, "new-run reset cancels the pending death transition")
 
 	GameState.reset_new_run(false)
@@ -972,7 +1006,7 @@ func _run_pending_death_cancellation_regressions() -> void:
 	GameState.take_damage(10)
 	var loaded := SaveManager.load_game(false, false, test_save_path)
 	_expect(saved and loaded and GameState.current_scene_id == "guild" and GameState.hp == 83 and not GameState.death_pending, "valid load restores state and cancels the pending death")
-	await get_tree().create_timer(1.4).timeout
+	await get_tree().create_timer(GameState.DEATH_SCENE_SECONDS + 0.15).timeout
 	_expect(GameState.current_scene_id == "guild" and GameState.hp == 83 and GameState.player_position == Vector2(320, 240), "stale death timer cannot overwrite a loaded game")
 
 	GameState.reset_new_run(false)
@@ -985,10 +1019,10 @@ func _run_pending_death_cancellation_regressions() -> void:
 	GameState.take_damage(10)
 	await get_tree().process_frame
 	get_tree().paused = true
-	await get_tree().create_timer(1.4, true).timeout
+	await get_tree().create_timer(GameState.DEATH_SCENE_SECONDS + 0.15, true).timeout
 	_expect(GameState.current_scene_id == "guild" and GameState.death_pending and not paused_death_transition_received, "pausing freezes death recovery without routing behind the pause menu")
 	get_tree().paused = false
-	await get_tree().create_timer(2.0, true).timeout
+	await get_tree().create_timer(GameState.DEATH_SCENE_SECONDS + 0.8, true).timeout
 	_expect(paused_death_transition_received and GameState.current_scene_id == "village" and GameState.active_spawn_point == "clinic" and not GameState.death_pending, "unpausing resumes death recovery and routes to the clinic")
 	if GameState.scene_changed.is_connected(_on_paused_death_transition_scene_changed):
 		GameState.scene_changed.disconnect(_on_paused_death_transition_scene_changed)
@@ -1050,7 +1084,7 @@ func _run_death_recovery_regression() -> void:
 	death_transition_received = false
 	death_timeout = Timer.new()
 	death_timeout.one_shot = true
-	death_timeout.wait_time = 3.0
+	death_timeout.wait_time = GameState.DEATH_SCENE_SECONDS + 2.0
 	death_timeout.timeout.connect(_on_death_transition_timeout)
 	add_child(death_timeout)
 	death_timeout.start()

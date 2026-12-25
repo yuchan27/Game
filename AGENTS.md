@@ -62,9 +62,9 @@ the linked handoff and status documents; do not duplicate dated checkpoints here
   graph, check exact-path coverage, and inspect current source directly if coverage is
   stale or incomplete. If the tool is unavailable, continue with local source
   inspection.
-- Use in-session subagents for independent, delegable work. Assign distinct file
-  ownership and use `gpt-6-luna` with `max` reasoning when task-level selection is
-  available. Do not create extra user chats or change global model/tool settings.
+- When authorized and useful, delegate independent work to available in-session
+  subagents with distinct ownership. Follow current user preferences for model and
+  effort. Do not create extra user chats or change global model/tool settings.
 - Do not send project content to external AI services, including Gemini or Antigravity,
   unless the user explicitly authorizes that transfer.
 

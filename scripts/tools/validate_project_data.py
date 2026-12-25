@@ -204,6 +204,8 @@ def validate_data(docs: dict) -> list[str]:
         if "landmark_prop" in route:
             require("prop_" + str(route["landmark_prop"]) in art, key + ": unknown landmark prop")
         require(type(route.get("boss_enabled")) is bool, key + ": boss_enabled must be boolean")
+        threat = route.get("threat")
+        require(isinstance(threat, dict) and all(isinstance(threat.get(k), (int, float)) and 1.0 <= threat[k] <= 4.0 for k in ("hp", "damage")), key + ": threat needs hp and damage between 1 and 4")
         _validate_route_expansion(key, route, entry_sets.get("events", []), enemies, art, require, quantities)
     for key in ("width_tiles", "height_tiles", "tile_size", "enemy_limit", "projectile_limit", "prop_nodes", "resource_nodes"):
         value = mapping(docs.get("params", {}), "params").get(key)

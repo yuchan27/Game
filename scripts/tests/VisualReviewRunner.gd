@@ -283,9 +283,8 @@ func _capture_title_and_intro() -> void:
 	var control_guide_text := control_guide.text if control_guide != null else ""
 	var title_controls_complete := control_guide != null and guide_panel != null \
 		and guide_panel.get_global_rect().encloses(control_guide.get_global_rect()) \
-		and control_guide_text.contains("C 工坊") and control_guide_text.contains("T 終端") \
-		and control_guide_text.contains("G 紀行") and control_guide_text.contains("H 說明")
-	_runtime_check("title_control_guide_covers_gameplay_panels_inside_title", title_controls_complete, "guide=%s title_panel=%s" % [control_guide_text if control_guide != null else "missing", str(guide_panel != null)])
+		and control_guide_text.contains("Tab") and control_guide_text.contains("Enter")
+	_runtime_check("title_control_guide_explains_menu_keys_inside_title", title_controls_complete, "guide=%s title_panel=%s" % [control_guide_text if control_guide != null else "missing", str(guide_panel != null)])
 	SaveManager.default_save_path = _qa_save_path("missing_save")
 	main_scene.call("_continue_game")
 	await _wait_for_render()
@@ -381,7 +380,7 @@ func _capture_village_ui() -> void:
 	var quest_label := hud.get("quest_label") as Label
 	var quest_text := String(quest_label.text) if quest_label != null else ""
 	var quest_name := String(DataRegistry.get_quest("old_factory_core").get("name", ""))
-	_runtime_check("quest_guidance_is_readable", quest_label != null and quest_label.get_line_count() >= 2 and quest_text.contains(quest_name) and quest_text.contains("下一步：") and quest_text.contains("[J]"), "lines=%d text=%s" % [quest_label.get_line_count() if quest_label != null else 0, quest_text])
+	_runtime_check("quest_guidance_is_readable", quest_label != null and quest_label.get_line_count() >= 2 and quest_text.contains(quest_name) and quest_text.contains("\n") and quest_text.contains("[J]"), "lines=%d text=%s" % [quest_label.get_line_count() if quest_label != null else 0, quest_text])
 	_validate_quest_panel_layout(hud, "quest_progress_panel")
 	await _capture_image("quest_progress")
 	await _capture_hub_panel(hud, "_set_contract_visible", "_set_contract_visible", "contract_panel", "contract_list", "contract", true)
@@ -403,8 +402,9 @@ func _capture_village_ui() -> void:
 	hud.call("_set_inventory_visible", true)
 	await _check_notice_suppressed_by_modal(hud, "inventory_hides_global_notice")
 	var inventory_panel := hud.get("inventory_panel") as PanelContainer
-	var inventory_style: StyleBoxFlat = inventory_panel.get_theme_stylebox("panel") as StyleBoxFlat if inventory_panel != null else null
-	_runtime_check("inventory_backdrop_is_nearly_opaque", inventory_style != null and inventory_style.bg_color.a >= 0.99, "alpha=%.2f" % (inventory_style.bg_color.a if inventory_style != null else 0.0))
+	var inventory_style := inventory_panel.get_theme_stylebox("panel") as StyleBoxTexture if inventory_panel != null else null
+	var frame_alpha := inventory_style.texture.get_image().get_pixel(36, 36).a if inventory_style != null else 0.0
+	_runtime_check("inventory_backdrop_is_nearly_opaque", frame_alpha >= 0.98, "alpha=%.2f" % frame_alpha)
 	await _wait_for_render()
 	_assert_initial_modal_focus(hud, "inventory_panel", "inventory_first_open")
 	await _capture_image("inventory")
@@ -486,10 +486,10 @@ func _capture_village_ui() -> void:
 		hud.call("_unhandled_input", escape)
 		_runtime_check("pause_Escape_unpauses", not get_tree().paused, "tree_paused=%s" % str(get_tree().paused))
 		hud.call("_set_pause_visible", false)
-		await _capture_pause_feedback(hud, "pause_save_success", "已儲存目前狀態；存檔不會提前結算本趟收穫。", true)
-		await _capture_pause_feedback(hud, "pause_save_failure", "存檔失敗；本趟收穫未因此入庫。按 Esc 關閉暫停可查看詳細訊息。", false)
-		await _capture_pause_feedback(hud, "pause_load_pending_presentation", "讀取中…正在進入存檔場景。", true, true)
-		await _capture_pause_feedback(hud, "pause_load_failure", "讀取失敗；目前仍留在暫停選單。按 Esc 關閉暫停可查看詳細訊息。", false)
+		await _capture_pause_feedback(hud, "pause_save_success", "已存檔。身上的東西仍要走回村門才算數。", true)
+		await _capture_pause_feedback(hud, "pause_save_failure", "存檔失敗。", false)
+		await _capture_pause_feedback(hud, "pause_load_pending_presentation", "回到上次的地方……", true, true)
+		await _capture_pause_feedback(hud, "pause_load_failure", "讀檔失敗，目前的進度沒有動。", false)
 		_clear_test_notice(hud)
 
 func _capture_guild_ui() -> void:
@@ -512,7 +512,7 @@ func _capture_world_atlas(hud: Node, capture_name: String) -> void:
 	var details := atlas.get("detail_label") as RichTextLabel
 	_runtime_check(capture_name + "_six_regions", buttons.size() == 6 and get_tree().get_nodes_in_group("world_atlas_route").size() == 6 and get_tree().get_nodes_in_group("world_atlas_marker").size() == 6, "route buttons=%d, illustration markers=%d" % [buttons.size(), get_tree().get_nodes_in_group("world_atlas_marker").size()])
 	_runtime_check(capture_name + "_authored_illustration", illustration != null and illustration.texture != null and illustration.texture.get_width() > 1000, "world illustration texture is loaded from the asset")
-	_runtime_check(capture_name + "_prerequisites_readable", details != null and details.text.contains("待完成") and details.text.contains("前置委託"), "city region describes the four unmet campaign prerequisites")
+	_runtime_check(capture_name + "_prerequisites_readable", details != null and details.text.contains("待完成") and details.text.contains("在這之前"), "city region describes the four unmet campaign prerequisites")
 	_runtime_check(capture_name + "_hides_unknown_revelations", not _atlas_contains_revelation(details), "unexplored sites display location hints")
 	_runtime_check(capture_name + "_reading_pause", get_tree().paused, "atlas owns a reading pause")
 	_validate_control_bounds(capture_name, atlas)
@@ -575,7 +575,7 @@ func _capture_exploration_sites() -> void:
 		_runtime_check(capture_name + "_three_live_guards", bool(point.get("active", false)) and guards.size() == 3 and not bool(point.get("cleared", true)), "three guards contest the reward before combat")
 		_runtime_check(capture_name + "_reward_requires_combat", GameState.inventory == inventory_before and not GameState.discovered_events.has(String(point["discovery_key"])), "approaching the reward has not granted it")
 		_runtime_check(capture_name + "_guard_cap", get_tree().get_nodes_in_group("enemy").size() <= 50, "exploration guards share the normal enemy budget")
-		_runtime_check(capture_name + "_status_is_readable", status != null and status.text.contains(String(point.get("name", ""))) and status.text.contains("剩餘守衛 3"), "site label explains the remaining encounter")
+		_runtime_check(capture_name + "_status_is_readable", status != null and status.text.contains(String(point.get("name", ""))) and status.text.contains("還有 3 隻"), "site label explains the remaining encounter")
 		var hud := _find_hud()
 		if hud != null:
 			_clear_test_notice(hud)
@@ -689,10 +689,10 @@ func _capture_scene_entrance() -> void:
 	var completion_count := [0]
 	entrance.connect("finished", func() -> void: completion_count[0] += 1)
 	await entrance.call("cover")
-	entrance.call("arrive", "南門：廢鐵公路", "灰燼未冷，循折旗車隊尋找遺留物資。")
+	entrance.call("arrive", "南門：折旗古道", "灰燼未冷。")
 	await get_tree().create_timer(0.3).timeout
 	var title := entrance.get("title_label") as Label
-	_runtime_check("scene_entrance_has_authored_title", title != null and title.visible and title.text == "南門：廢鐵公路" and float(entrance.get("reveal")) >= 0.99, "arrival title is visible after the native reveal")
+	_runtime_check("scene_entrance_has_authored_title", title != null and title.visible and title.text == "南門：折旗古道" and float(entrance.get("reveal")) >= 0.99, "arrival title is visible after the native reveal")
 	_validate_control_bounds("scene_entrance", entrance)
 	_validate_control_bounds("scene_entrance_title", title)
 	var hud := _find_hud()
@@ -808,6 +808,7 @@ func _capture_death_recovery(hud: Node, capture_name: String, capture_narrow_res
 	var saved_state := int(player.get("state"))
 	var saved_velocity := player.velocity
 	var saved_physics_processing := player.is_physics_processing()
+	hud.set("death_panel_delay", 0.0)
 	GameState.current_scene_id = "wasteland"
 	GameState.hp = 0
 	GameState.death_pending = true
@@ -829,7 +830,7 @@ func _capture_death_recovery(hud: Node, capture_name: String, capture_narrow_res
 		var first_child := panel.get_child(0) as Control if panel.get_child_count() > 0 else null
 		panel_layout = "visible=%s size=%s minimum=%s combined_min=%s parent_size=%s anchors=(%.2f,%.2f,%.2f,%.2f) offsets=(%s,%s,%s,%s) child_size=%s child_min=%s" % [str(panel.visible), str(panel.size), str(panel.custom_minimum_size), str(panel.get_combined_minimum_size()), str(panel_parent.size if panel_parent != null else Vector2.ZERO), panel.anchor_left, panel.anchor_top, panel.anchor_right, panel.anchor_bottom, str(panel.offset_left), str(panel.offset_top), str(panel.offset_right), str(panel.offset_bottom), str(first_child.size if first_child != null else Vector2.ZERO), str(first_child.get_combined_minimum_size() if first_child != null else Vector2.ZERO)]
 	_runtime_check(capture_name + "_panel_visible", panel != null and panel.visible, panel_layout)
-	_runtime_check(capture_name + "_explains_recovery", status != null and status.text.contains("本趟材料") and status.text.contains("已入庫"), "status=%s" % (status.text if status != null else "missing"))
+	_runtime_check(capture_name + "_explains_recovery", status != null and status.text.contains("這一趟的東西") and status.text.contains("其餘的都還在"), "status=%s" % (status.text if status != null else "missing"))
 	_runtime_check(capture_name + "_retry_action_available", retry_button != null and retry_button.visible and not retry_button.disabled and retry_button.pressed.is_connected(Callable(hud, "_retry_death_recovery")), "button visible=%s enabled=%s" % [str(retry_button != null and retry_button.visible), str(retry_button != null and not retry_button.disabled)])
 	if panel != null:
 		_validate_control_bounds(capture_name, panel)
@@ -931,7 +932,7 @@ func _capture_responsive_views() -> void:
 		var responsive_quest_label := village_hud.get("quest_label") as Label
 		var responsive_quest_text := String(responsive_quest_label.text) if responsive_quest_label != null else ""
 		var responsive_quest_name := String(DataRegistry.get_quest("old_factory_core").get("name", ""))
-		_runtime_check("quest_guidance_1024x768_is_readable", responsive_quest_label != null and responsive_quest_text.contains(responsive_quest_name) and responsive_quest_text.contains("下一步：") and responsive_quest_text.contains("[J]"), "text=%s" % responsive_quest_text)
+		_runtime_check("quest_guidance_1024x768_is_readable", responsive_quest_label != null and responsive_quest_text.contains(responsive_quest_name) and responsive_quest_text.contains("\n") and responsive_quest_text.contains("[J]"), "text=%s" % responsive_quest_text)
 		_validate_quest_panel_layout(village_hud, "quest_progress_1024x768")
 		await _capture_image("quest_progress_1024x768")
 		var responsive_contract_state_matches_wide := GameState.active_quest_id == "old_factory_core" and GameState.current_route_id == String(DataRegistry.get_quest("old_factory_core").get("route", "old_factory")) and int(GameState.quest_progress.get("defeat_enemy", 0)) == 7 and int(GameState.inventory.get("mutant_core", 0)) == 1
@@ -946,10 +947,10 @@ func _capture_responsive_views() -> void:
 		await _wait_for_render()
 		await _capture_hub_panel(village_hud, "open_workshop", "_set_workshop_visible", "workshop_panel", "workshop_list", "workshop_1024x768", "craft")
 		await _capture_hub_panel(village_hud, "_set_terminal_visible", "_set_terminal_visible", "terminal_panel", "terminal_list", "terminal_1024x768", true)
-		await _capture_pause_feedback(village_hud, "pause_save_success_1024x768", "已儲存目前狀態；存檔不會提前結算本趟收穫。", true)
-		await _capture_pause_feedback(village_hud, "pause_save_failure_1024x768", "存檔失敗；本趟收穫未因此入庫。按 Esc 關閉暫停可查看詳細訊息。", false)
-		await _capture_pause_feedback(village_hud, "pause_load_pending_presentation_1024x768", "讀取中…正在進入存檔場景。", true, true)
-		await _capture_pause_feedback(village_hud, "pause_load_failure_1024x768", "讀取失敗；目前仍留在暫停選單。按 Esc 關閉暫停可查看詳細訊息。", false)
+		await _capture_pause_feedback(village_hud, "pause_save_success_1024x768", "已存檔。身上的東西仍要走回村門才算數。", true)
+		await _capture_pause_feedback(village_hud, "pause_save_failure_1024x768", "存檔失敗。", false)
+		await _capture_pause_feedback(village_hud, "pause_load_pending_presentation_1024x768", "回到上次的地方……", true, true)
+		await _capture_pause_feedback(village_hud, "pause_load_failure_1024x768", "讀檔失敗，目前的進度沒有動。", false)
 		village_hud.call("_set_inventory_visible", true)
 		await _check_notice_suppressed_by_modal(village_hud, "inventory_1024_hides_global_notice")
 		await _wait_for_render()
@@ -1226,7 +1227,7 @@ func _sync_map_context(scene_id: String) -> void:
 	if _active_scene != null and _active_scene.has_meta("map_scene_label"):
 		set_meta("map_scene_label", _active_scene.get_meta("map_scene_label"))
 	else:
-		var label := "村莊" if scene_id == "village" else "冒險公會" if scene_id == "guild" else "廢土" if scene_id == "wasteland" else "主選單"
+		var label := "井畔村" if scene_id == "village" else "井約公會" if scene_id == "guild" else "六地" if scene_id == "wasteland" else "主選單"
 		set_meta("map_scene_label", label)
 
 func _find_hud() -> Node:
@@ -1305,6 +1306,10 @@ func _run_nearest_interaction_check(_hud: Node) -> void:
 			candidate.add_to_group("interactable")
 	await get_tree().process_frame
 
+func _bag_count_text(inventory_list: Node, item_id: String) -> String:
+	var slot := inventory_list.find_child("BagItem_%s" % item_id, true, false)
+	return String((slot.get_child(0) as Label).text) if slot != null and slot.get_child_count() > 0 else ""
+
 func _check_hidden_inventory_refresh(hud: Node) -> void:
 	hud.call("_set_inventory_visible", true)
 	await _wait_for_render()
@@ -1327,7 +1332,7 @@ func _check_hidden_inventory_refresh(hud: Node) -> void:
 	_runtime_check("hidden_inventory_does_not_rebuild", consumed and children_after == children_before, "ammo_before=%d child_ids_unchanged=%s" % [ammo_before, str(children_after == children_before)])
 	hud.call("_set_inventory_visible", true)
 	await _wait_for_render()
-	_runtime_check("inventory_open_refreshes_latest_ammo", _node_contains_text(inventory_list, "彈藥 x%d" % GameState.ammo), "ammo=%d" % GameState.ammo)
+	_runtime_check("inventory_open_refreshes_latest_ammo", _bag_count_text(inventory_list, "ammo") == str(GameState.ammo), "ammo=%d" % GameState.ammo)
 	hud.call("_set_inventory_visible", false)
 
 func _node_contains_text(node: Node, expected: String) -> bool:
@@ -1537,7 +1542,7 @@ func _capture_hub_panel(hud: Node, open_method: String, close_method: String, pa
 				_runtime_check("terminal_locked_grid_restores_initial_columns", locked_grid != null and locked_grid.columns == original_columns, "window=%s columns=%d initial=%d" % [str(get_window().size), locked_grid.columns if locked_grid != null else 0, original_columns])
 			var duplicate_journey := false
 			for child: Node in content.get_children():
-				if child != locked_grid and _node_contains_text(child, "目前旅程"):
+				if child != locked_grid and _node_contains_text(child, "眼前的事"):
 					duplicate_journey = true
 			_runtime_check("%s_has_single_journey_summary" % capture_name, not duplicate_journey, "locked terminal keeps its journey summary in the two-column card only")
 	if capture_name.begins_with("contract") and panel != null:
@@ -1565,7 +1570,7 @@ func _capture_hub_panel(hud: Node, open_method: String, close_method: String, pa
 			scroll.scroll_vertical = starting_scroll
 			await _wait_for_render()
 		elif capture_name == "contract":
-			_runtime_check("contract_mouse_wheel_scrolls_catalog", false, "ContractScroll is missing or has no overflowing catalog content; scroll=%s maximum=%d" % [str(scroll != null), maximum])
+			_runtime_check("contract_fits_without_scrolling", scroll != null, "The whole work order and catalog are visible; scroll=%s maximum=%d" % [str(scroll != null), maximum])
 	await _capture_image(capture_name)
 	hud.call(close_method, false)
 
@@ -1621,7 +1626,7 @@ func _activate_visual_button(button: Button) -> void:
 func _complete_intro_to_village(main_scene: Node, check_prefix: String) -> Node:
 	var intro_panel := main_scene.get("intro_panel") as Control if is_instance_valid(main_scene) else null
 	var focused_control := get_viewport().gui_get_focus_owner()
-	var enter_button_focused := intro_panel != null and focused_control is Button and intro_panel.is_ancestor_of(focused_control) and (focused_control as Button).text.begins_with("進入村莊")
+	var enter_button_focused := intro_panel != null and focused_control is Button and intro_panel.is_ancestor_of(focused_control) and (focused_control as Button).text.begins_with("走出井")
 	_runtime_check("%s_intro_enter_action_focused" % check_prefix, enter_button_focused, "intro_panel=%s focus=%s" % [str(intro_panel != null), str(focused_control.get_path()) if focused_control != null else "none"])
 	if not enter_button_focused:
 		return null

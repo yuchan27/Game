@@ -66,7 +66,7 @@ static func field_notes(quest_id: String, results: Dictionary, provisional: Dict
 			var result := String(definition.get("result_text", definition.get("name", "")))
 			if definition.get("type", "") == "choice":
 				result = String(option(definition, String(results[action_id])).get("name", "")) + "；" + result
-			lines.append("%s｜%s：%s" % ["本趟待帶回" if provisional.has(action_id) else "已帶回", String(definition.get("name", action_id)), result])
+			lines.append("%s｜%s：%s" % ["等你帶回" if provisional.has(action_id) else "已帶回", String(definition.get("name", action_id)), result])
 		if not lines.is_empty():
 			sections.append(String(entry.get("name", "")) + "\n" + "\n".join(lines))
 	return "\n\n".join(sections)
@@ -91,17 +91,17 @@ static func return_report(quest_id: String, outing_id: String, committed: Dictio
 	if ready(entry, committed):
 		var entries := outings(quest_id)
 		var next_index := entries.find(entry) + 1
-		report = String(entry.get("return_text", "本趟行動成果已帶回。"))
+		report = String(entry.get("return_text", "這一趟的事都帶回來了。"))
 		if next_index < entries.size():
-			report += "\n下一趟：%s。回到原路線出發點再出征；章節報酬仍須完成全部目標後按 [J] 交付。" % String(entries[next_index].get("name", ""))
+			report += "\n下一趟：%s。" % String(entries[next_index].get("name", ""))
 		else:
-			report += "\n兩趟章節行動已完成；確認原委託的材料、清剿與調查目標後按 [J] 交付。"
+			report += "\n該走的都走完了。東西齊了就按 [J] 交差。"
 		return report
-	report = "本趟未新增完整章節步驟；先前已帶回的成果仍保留。" if new_actions.is_empty() else "本趟完成的步驟已帶回，尚未完成這趟全部行動。"
-	report += "\n未完成操作的計時、護送與搬運位置會在下次出發重新開始。"
+	report = "這一趟沒有新的進展；先前帶回的都還在。" if new_actions.is_empty() else "做完的都帶回來了，還有些事沒做。"
+	report += "\n做到一半的，下次從頭開始。"
 	for definition: Dictionary in entry.get("actions", []):
 		if not committed.has(definition["id"]):
-			report += "\n下趟續作：%s。從村莊同一路線出發；已帶回的前段不用重做。" % String(definition.get("name", "現場行動"))
+			report += "\n下一趟接著做：%s。" % String(definition.get("name", "途中之事"))
 			break
 	return report
 

@@ -21,10 +21,10 @@ const MOD_STATION_ORDER: Array[String] = [
 ]
 
 static func craft_basic_upgrade() -> bool:
-	return craft_next_from_order(CRAFT_STATION_ORDER, "合成台所有近戰與護甲藍圖皆已製作完成。高階裝備請完成公會任務取得。")
+	return craft_next_from_order(CRAFT_STATION_ORDER, "能打的都打過了。更好的，得從差事裡來。")
 
 static func craft_mod_upgrade() -> bool:
-	return craft_next_from_order(MOD_STATION_ORDER, "改裝站所有遠程武器藍圖皆已製作完成。高階武器請完成公會任務取得。")
+	return craft_next_from_order(MOD_STATION_ORDER, "能做的都做過了。更好的，得從差事裡來。")
 
 static func forge_ammo_pack() -> bool:
 	return craft_recipe("ammo_pack")
@@ -55,19 +55,19 @@ static func craft_recipe(recipe_id: String) -> bool:
 		return false
 	var recipe := DataRegistry.get_recipe(recipe_id)
 	if recipe.is_empty():
-		GameState.notify("找不到配方：%s" % recipe_id)
+		GameState.notify("沒有這個打法：%s" % recipe_id)
 		return false
 	var cost: Dictionary = recipe.get("cost", {})
 	for item_id in cost.keys():
 		if int(GameState.inventory.get(String(item_id), 0)) < int(cost[item_id]):
-			GameState.notify("材料不足：%s 需要 %d" % [_item_name(String(item_id)), int(cost[item_id])])
+			GameState.notify("料不夠：%s 要 %d" % [_item_name(String(item_id)), int(cost[item_id])])
 			return false
 	for item_id in cost.keys():
 		GameState.consume_item(String(item_id), int(cost[item_id]))
 	var result: Dictionary = recipe.get("result", {})
 	for item_id in result.keys():
 		GameState.add_item(String(item_id), int(result[item_id]))
-	GameState.notify("製作完成：%s" % String(recipe.get("name", recipe_id)))
+	GameState.notify("打好了：%s" % String(recipe.get("name", recipe_id)))
 	SaveManager.save_game(false)
 	return true
 

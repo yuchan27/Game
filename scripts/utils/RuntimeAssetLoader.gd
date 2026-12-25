@@ -2,6 +2,7 @@ extends RefCounted
 class_name RuntimeAssetLoader
 
 const PLAYER_FRAME_SIZE := Vector2i(112, 128)
+const ITEM_ICON := "res://assets/sprites/items/drywell/icon_%s.png"
 const ARMOR_ICON_DIR := "res://assets/sprites/items/armor/"
 const ARMOR_ICON_CANVAS_SIZE := Vector2i(256, 256)
 static var _texture_cache: Dictionary = {}
@@ -81,6 +82,19 @@ static func load_png(path: String) -> Texture2D:
 	if texture != null:
 		_texture_cache[path] = texture
 	return texture
+
+
+## Item art rendered from the same models the knight holds. Mipmaps keep it clean at any size.
+static func item_icon(item_id: String) -> Texture2D:
+	var path := ITEM_ICON % item_id
+	if _texture_cache.has(path):
+		return _texture_cache[path] as Texture2D
+	var image := _load_image_from_path(path)
+	if image == null:
+		return null
+	image.generate_mipmaps()
+	_texture_cache[path] = ImageTexture.create_from_image(image)
+	return _texture_cache[path]
 
 
 static func load_wav(path: String) -> AudioStream:

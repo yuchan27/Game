@@ -17,7 +17,7 @@ func has_save(save_path := "") -> bool:
 func save_game(show_notice := true, save_path := "", save_spawn_point := true) -> bool:
 	if GameState.death_pending or GameState.hp <= 0:
 		if show_notice:
-			GameState.notify("死亡回收中，暫時無法儲存進度。")
+			GameState.notify("你正在歸井，現在不能存檔。")
 		return false
 	var resolved_path := _resolve_path(save_path)
 	var data := GameState.get_save_data()

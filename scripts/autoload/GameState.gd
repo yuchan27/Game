@@ -11,8 +11,19 @@ signal npc_dialogue_requested(owner: Node, speaker: String, role: String, messag
 signal npc_dialogue_closed(owner: Node)
 signal expedition_draft_changed
 signal campaign_changed
+signal story_finished
+signal expedition_settled(result: Dictionary)
 signal campaign_choice_requested(action_id: String)
 signal feedback_requested(kind: String, strength: float)
+
+const DEATH_SCENE_SECONDS := 2.9 # Collapse, stop caption, then the recovery carries him home.
+const REPAIR_CHARGES := 3
+const REPAIR_KILLS := 5
+const REPAIR_FRACTION := 0.45
+const DEFENSE_WEIGHT := 6.0
+
+var last_hit: Dictionary = {} # Runtime only: how the latest blow landed.
+var evading := false # Runtime only: true during the opening frames of a dodge.
 
 const MAX_HP := 120
 const MAX_EP := 60
@@ -85,43 +96,43 @@ var perks: Dictionary = {}
 const PERKS_CATALOG := {
 	"arc_overload": {
 		"id": "arc_overload",
-		"name": "高壓電弧 (Arc Overload)",
-		"desc": "遠程命中時，連鎖打擊 140 範圍內最多 2 名其他敵人；依等級造成 16／24／32 傷害。",
+		"name": "雷鳴誓印",
+		"desc": "射中敵人時，雷光躍向附近最多 2 名敵人，造成 16／24／32 傷害（依等級）。",
 		"max_level": 3,
 		"icon": "⚡"
 	},
 	"vibro_rend": {
 		"id": "vibro_rend",
-		"name": "高週波撕裂 (Vibro-Rend)",
-		"desc": "近戰每次命中追加 12／18／24 傷害（依等級），並額外擊退目標。",
+		"name": "裂甲誓印",
+		"desc": "揮砍命中時追加 12／18／24 傷害（依等級），並把敵人震退。",
 		"max_level": 3,
 		"icon": "🩸"
 	},
 	"nano_salvage": {
 		"id": "nano_salvage",
-		"name": "奈米回收力場 (Nano Salvage Field)",
-		"desc": "拾取任意掉落物時，恢復生命與能量各 7／10／13 點（依等級），並擊退 120 範圍內敵人。",
+		"name": "拾遺誓印",
+		"desc": "拾起任何東西時，回復生命與氣力各 7／10／13（依等級），並震退身邊的敵人。",
 		"max_level": 3,
 		"icon": "🛡"
 	},
 	"dodge_blast": {
 		"id": "dodge_blast",
-		"name": "破片推進 (Dodge Blast)",
-		"desc": "閃避時在起點釋放衝擊，對 100 範圍內敵人造成 24／34／44 傷害（依等級）並擊退。",
+		"name": "踏火誓印",
+		"desc": "閃避時，起步處炸開火星，對周圍敵人造成 24／34／44 傷害（依等級）並擊退。",
 		"max_level": 3,
 		"icon": "💥"
 	},
 	"armor_piercer": {
 		"id": "armor_piercer",
-		"name": "破甲貫通 (Armor Piercer)",
-		"desc": "遠程投射物每級可再穿透 1 名敵人，命中後仍可繼續攻擊後方目標。",
+		"name": "穿雲誓印",
+		"desc": "矢彈每級多穿透 1 名敵人，繼續飛向後方。",
 		"max_level": 3,
 		"icon": "🏹"
 	},
 	"scavenger_savant": {
 		"id": "scavenger_savant",
-		"name": "拾荒大師 (Scavenger Savant)",
-		"desc": "拾取廢鐵與裝備拆解的產量每級增加 40%；拆解加成適用於配方列出的各項材料。",
+		"name": "熔鐵誓印",
+		"desc": "拾起的碎鐵與熔解裝備所得，每級增加 40%。",
 		"max_level": 3,
 		"icon": "♻"
 	}
@@ -200,14 +211,14 @@ func set_scene(scene_id: String, spawn_point := "default") -> void:
 
 func set_current_route(route_id: String) -> void:
 	if has_active_expedition() and String(_expedition.active["route"]) != route_id:
-		notify("請先從返村門撤離，再選擇另一條路線。")
+		notify("先走回返村門，再選別條路。")
 		return
 	if DataRegistry.get_wasteland_route(route_id).is_empty():
-		notify("未知的廢土路線：%s" % route_id)
+		notify("沒有這條路：%s" % route_id)
 		return
 	current_route_id = route_id
 	var route := DataRegistry.get_wasteland_route(route_id)
-	notify("路線已切換：%s" % String(route.get("name", route_id)))
+	notify("前往：%s" % String(route.get("name", route_id)))
 	stats_changed.emit()
 
 func mark_intro_seen() -> void:
@@ -243,6 +254,16 @@ func add_field_item(item_id: String, amount := 1) -> void:
 	_sync_resource_counters()
 	inventory_changed.emit()
 	stats_changed.emit()
+
+## Later expeditions rearrange salvage, encounters and elites. The first one keeps the
+## authored seed; the saved expedition id makes a reload rebuild the same ground.
+func expedition_variation() -> int:
+	if _expedition.active.is_empty() or _expedition.last_result.is_empty():
+		return 0
+	return posmod(String(_expedition.active.get("id", "")).hash(), 900001)
+
+func expedition_haul_items() -> Array:
+	return (_expedition.active.get("haul", {}) as Dictionary).keys()
 
 func quest_item_count(item_id: String) -> int:
 	var haul: Dictionary = _expedition.active.get("haul", {})
@@ -309,6 +330,8 @@ func settle_expedition(extracted: bool, emit_changes := true) -> Dictionary:
 	if result.is_empty():
 		return {}
 	_campaign_runtime_generation += 1
+	if not extracted:
+		_expedition.leave_echo(String(result["route"]), player_position, result["haul"])
 	if extracted:
 		for item_id: String in result["haul"]:
 			inventory[item_id] = int(inventory.get(item_id, 0)) + int(result["haul"][item_id])
@@ -339,19 +362,20 @@ func show_expedition_result(result: Dictionary, saved := true) -> void:
 	var body := expedition_result_text(result, saved)
 	if not body.is_empty():
 		var extracted: bool = result.get("outcome", "") == "extracted"
-		dialogue_requested.emit("米婭" if extracted else "艾達", "撤離回報" if extracted else "機體回收", body)
+		expedition_settled.emit(result)
+		dialogue_requested.emit("米婭" if extracted else "艾達", "平安歸來" if extracted else "歸井", body)
 
 func last_expedition_report() -> String:
 	if _expedition.last_result.is_empty():
 		return ""
-	return "上次出征回報（當時狀態）；目前目標以 [J] 為準。\n" + expedition_result_text(_expedition.last_result)
+	return "上一次出征。目前該做什麼，看井約 [J]。\n" + expedition_result_text(_expedition.last_result)
 
 func expedition_result_text(result: Dictionary, saved := true) -> String:
 	if result.is_empty():
 		return ""
 	var extracted: bool = result.get("outcome", "") == "extracted"
 	var route := DataRegistry.get_wasteland_route(String(result.get("route", "")))
-	var body := "路線：%s｜%s\n" % [String(route.get("name", "廢土")), "安全撤離" if extracted else "機體回收"]
+	var body := "路線：%s｜%s\n" % [String(route.get("name", "六地")), "平安歸來" if extracted else "歸井"]
 	body += ("已入庫：%s" if extracted else "本趟遺失：%s") % _haul_summary(result.get("haul", {}))
 	var quest_id := String(result.get("quest_id", ""))
 	var quest := DataRegistry.get_quest(quest_id)
@@ -359,39 +383,39 @@ func expedition_result_text(result: Dictionary, saved := true) -> String:
 	var outing := CAMPAIGN_SCRIPT.outing_by_id(quest_id, outing_id)
 	if not outing.is_empty():
 		var receipt := CAMPAIGN_SCRIPT.action_receipt(quest_id, outing_id, result.get("campaign_actions", {}))
-		body += "\n章節行動：%s" % String(outing.get("name", ""))
+		body += "\n這一趟：%s" % String(outing.get("name", ""))
 		if receipt.is_empty():
 			if String(result.get("campaign_report", "")).is_empty():
-				body += "\n本趟沒有新的完整章節步驟；先前已帶回的步驟仍保留。"
+				body += "\n這一趟沒有新的進展；先前帶回的都還在。"
 		else:
-			body += "\n%s\n%s" % ["本趟已帶回：" if extracted else "本趟未帶回，下次仍需重做：", receipt]
+			body += "\n%s\n%s" % ["已帶回：" if extracted else "沒能帶回，下次得重做：", receipt]
 	else:
 		if not quest.is_empty():
-			body += "\n委託：%s" % String(quest.get("name", quest_id))
+			body += "\n差事：%s" % String(quest.get("name", quest_id))
 		var field: Dictionary = quest.get("field_objective", {})
 		if not field.is_empty() and result.get("fields", {}).has(String(field.get("id", ""))):
-			body += "\n現場目標：%s（%s）。" % [String(field.get("name", "現場行動")), "已帶回" if extracted else "未帶回，下趟需重新完成"]
+			body += "\n途中之事：%s（%s）。" % [String(field.get("name", "現場行動")), "已帶回" if extracted else "沒能帶回，下次得重做"]
 	var campaign_report := String(result.get("campaign_report", ""))
 	if not campaign_report.is_empty():
 		body += "\n\n" + campaign_report
 	if not extracted and not outing.is_empty():
-		body += "\n未完成的計時、護送與搬運位置下次重新開始；可在 [J] 核對已帶回的步驟。"
-	body += "\n\n本趟已完成的清剿與現場行動已保留；未達成的目標仍需繼續。委託報酬另按 [J] 交付。" if extracted else "\n\n已入庫裝備、未使用的既有物資、等級與線索手記保留。本趟清剿及現場行動未保留；新線索的任務成果仍需到原路線安全撤離。"
-	body += "\n已使用的彈藥不退還。"
+		body += "\n做到一半的護送、搬運與守備，下次從頭開始。"
+	body += "\n\n擊倒的怪物與做完的事都算數。差事齊了，按 [J] 交差。" if extracted else "\n\n裝備、庫存、等級與手記都還在。這一趟擊倒的怪物、做過的事沒能算數。讀到的線索記得，但要再走一趟，活著帶回來，差事才認。"
+	body += "\n射出去的矢彈不會回來。"
 	if not result.get("draft_choices", {}).is_empty():
-		body += "\n本趟戰地調校已卸載；永久晶片不受影響。"
+		body += "\n本趟的殘誓散去了；誓印還在。"
 	return body if saved else UNSAVED_RESULT_WARNING + body
 
 func expedition_summary() -> String:
 	if _expedition.legacy_trip:
-		return "舊旅程｜首次返村前沿用原有保留規則"
+		return "舊旅程｜先走回村門一次"
 	if not has_active_expedition():
-		return "據點整備｜物資已入庫"
+		return "井畔｜物資都在庫裡"
 	var haul: Dictionary = _expedition.active["haul"]
 	var count := 0
 	for amount: Variant in haul.values():
 		count += int(amount)
-	return "出征中｜待帶回 %d 件物資 [I]" % count
+	return "出征中｜身上帶著 %d 件 [I]" % count
 
 func expedition_haul_summary() -> String:
 	return _haul_summary(_expedition.active.get("haul", {}))
@@ -480,11 +504,11 @@ func complete_campaign_action(action_id: String, result := "done") -> bool:
 	var selected := CAMPAIGN_SCRIPT.option(definition, result)
 	for item_id: String in selected.get("reward", {}):
 		add_field_item(item_id, int(selected["reward"][item_id]))
-	notify("現場完成：%s。成果待安全帶回；現場紀錄 [K]。" % String(definition.get("name", action_id)))
+	notify("完成：%s。活著走回村門才算數。" % String(definition.get("name", action_id)))
 	campaign_changed.emit()
 	stats_changed.emit()
 	if not SaveManager.save_game(false):
-		notify("現場成果目前只在記憶中，自動存檔未成功；請在暫停選單重試儲存。成果仍須安全返村。")
+		notify("自動存檔沒有成功，請按 [Esc] 再存一次。這件事仍要走回村門才算數。")
 	return true
 
 func _campaign_action_finished(definition: Dictionary) -> bool:
@@ -519,7 +543,7 @@ func request_campaign_choice(action_id: String) -> bool:
 	if not update_campaign_action(action_id, progress, campaign_action_owner()):
 		return false
 	if not SaveManager.save_game(false):
-		notify("現場選項目前只在記憶中，自動存檔未成功；請在暫停選單重試儲存。")
+		notify("自動存檔沒有成功，請按 [Esc] 再存一次。")
 	campaign_choice_requested.emit(action_id)
 	return true
 
@@ -533,7 +557,7 @@ func campaign_choice_state() -> Dictionary:
 	for definition: Dictionary in campaign_outing().get("actions", []):
 		var action_id := String(definition["id"])
 		if definition.get("type", "") == "choice" and campaign_action_status(action_id) == "active":
-			return {"action_id": action_id, "name": definition.get("name", "現場決策"), "prompt": definition.get("prompt", "此決策會先記在本趟帳本；安全返村後才保留。"), "options": definition.get("options", []).duplicate(true), "selected": ""}
+			return {"action_id": action_id, "name": definition.get("name", "抉擇"), "prompt": definition.get("prompt", "選定之後，走回村門才算數。"), "options": definition.get("options", []).duplicate(true), "selected": ""}
 	return {}
 
 func campaign_summary() -> String:
@@ -543,40 +567,40 @@ func campaign_summary() -> String:
 	var state: Dictionary = quest_progress["campaign"]
 	var entry := campaign_outing()
 	if entry.is_empty():
-		return "章節行動 %d/%d 已帶回；達成原委託目標後按 [J] 交付。" % [entries.size(), entries.size()]
-	var lines: Array[String] = ["行動 %d/%d：%s" % [int(state["outing_index"]) + 1, entries.size(), String(entry.get("name", ""))], String(entry.get("briefing", ""))]
+		return "兩趟都走完了 %d/%d。差事其餘的東西齊了，按 [J] 交差。" % [entries.size(), entries.size()]
+	var lines: Array[String] = ["第 %d 趟，共 %d 趟：%s" % [int(state["outing_index"]) + 1, entries.size(), String(entry.get("name", ""))], String(entry.get("briefing", ""))]
 	var results := _campaign_results()
 	var committed: Dictionary = state.get("actions", {})
 	for definition: Dictionary in entry.get("actions", []):
 		var action_id := String(definition["id"])
-		var status := "已帶回" if committed.has(action_id) else ("待安全帶回" if results.has(action_id) else ("進行中" if campaign_action_status(action_id) == "active" else "待行動"))
+		var status := "已帶回" if committed.has(action_id) else ("等你帶回" if results.has(action_id) else ("進行中" if campaign_action_status(action_id) == "active" else "未做"))
 		lines.append("• %s（%s）" % [String(definition.get("name", action_id)), status])
 	return "\n".join(lines)
 
 func campaign_journey_hint() -> String:
 	var entry := campaign_outing()
 	if entry.is_empty():
-		return "章節行動已全數帶回；按 [J] 核對剩餘條件，達標後在公會回報櫃台按 [E] 或開委託頁交付。"
+		return "該走的都走完了。按 [J] 看還缺什麼，齊了就交差。"
 	if can_deliver_quest_here():
 		var quest := DataRegistry.get_quest(active_quest_id)
 		var route_id := String(quest.get("route", ""))
 		var route_name := String(DataRegistry.get_wasteland_route(route_id).get("name", route_id))
-		var departure := "公會出擊門" if current_scene_id == "guild" else "村莊路線門"
-		return "到%s按 [E] 前往「%s」；[M] 只顯示地圖。本趟：%s。" % [departure, route_name, String(entry.get("name", ""))]
+		var departure := "公會大門" if current_scene_id == "guild" else "村莊路線門"
+		return "到%s按 [E] 前往「%s」。這一趟：%s。" % [departure, route_name, String(entry.get("name", ""))]
 	var results := _campaign_results()
 	if CAMPAIGN_SCRIPT.ready(entry, results):
 		var final_outing := int(quest_progress["campaign"]["outing_index"]) == CAMPAIGN_SCRIPT.outings(active_quest_id).size() - 1
 		if final_outing:
 			for requirement: Dictionary in active_quest_requirements():
 				if requirement["kind"] != "campaign" and not requirement["optional"] and not requirement["ready"]:
-					return "章節行動已完成；%s；[M] 查看地圖，達標後走到返村閘門按 [E] 撤離。" % String(requirement["hint"])
-			return "本趟與委託目標已完成；[M] 查看返村出口，走到閘門按 [E] 撤離；返村後按 [J] 交付。"
-		return "本趟行動已完成；[M] 查看返村出口，走到閘門按 [E] 帶回成果，再回村出發下一趟。"
+					return "這一趟的事做完了；%s。都齊了就走回村門按 [E]。" % String(requirement["hint"])
+			return "都做完了。走回村門按 [E]（位置看 [M]），回村後按 [J] 交差。"
+		return "這一趟做完了。走回村門按 [E]（位置看 [M]），再準備下一趟。"
 	for definition: Dictionary in entry.get("actions", []):
 		if results.has(definition["id"]):
 			continue
-		return "%s：%s；[M] 查看地圖標記。" % [String(definition.get("name", "行動")), campaign_action_hint(String(definition["id"]))]
-	return "查看本趟行動 [J]。"
+		return "%s：%s（位置看 [M]）" % [String(definition.get("name", "行動")), campaign_action_hint(String(definition["id"]))]
+	return "該做什麼，看井約 [J]。"
 
 func campaign_action_hint(action_id: String) -> String:
 	var entry := campaign_outing()
@@ -588,20 +612,20 @@ func campaign_action_hint(action_id: String) -> String:
 	var results := _campaign_results()
 	if results.has(action_id):
 		var banked: bool = quest_progress["campaign"].get("actions", {}).has(action_id)
-		var prefix := "已帶回：" if banked else "現場完成，待安全帶回："
+		var prefix := "已帶回：" if banked else "做完了，走回村門才算數："
 		return prefix + String(definition.get("result_text", definition.get("name", "")))
 	for requirement: String in definition.get("requires", []):
 		if not results.has(requirement):
 			return "先完成「%s」。" % String(CAMPAIGN_SCRIPT.action(active_quest_id, requirement).get("name", requirement))
 	var started := bool(campaign_action_progress(action_id).get("started", false))
-	var fallback := "靠近按 E 開始；現場成果須安全帶回。"
+	var fallback := "靠近按 E 開始。"
 	if started:
 		match String(definition.get("type", "")):
-			"channel": fallback = "按住 E 完成操作；離開範圍或放開會中斷。"
-			"escort": fallback = "隊伍已出發；跟隨下一路點，清除隊伍附近威脅。"
-			"carry": fallback = "已取件；依序通過搬運路點，清除路途伏擊。"
-			"defend": fallback = "守在地面範圍內，清除附近威脅後才繼續計時。"
-			"choice": fallback = "靠近按 E 開啟處置選項；可暫緩，不會自動作答。"
+			"channel": fallback = "按住 E；放手會慢慢退回去。"
+			"escort": fallback = "他們出發了。跟緊，清掉附近的怪物。"
+			"carry": fallback = "背上了。照標記走，遇襲按 F 放下。"
+			"defend": fallback = "守在圈內。附近有怪物時不算時間。"
+			"choice": fallback = "靠近按 E 選擇，不急。"
 	var instruction := String(definition.get("active_instruction" if started else "instruction", fallback))
 	return "出征後：" + instruction if can_deliver_quest_here() else instruction
 
@@ -689,7 +713,7 @@ func _valid_campaign_consequences(value: Variant, route_id: String) -> bool:
 
 func can_use_hub_services() -> bool:
 	if not can_deliver_quest_here():
-		notify("請回村莊或公會整備；本趟收穫須從返村門安全帶回。")
+		notify("回村裡才能整備。身上的東西，走回村門才算你的。")
 		return false
 	return true
 
@@ -720,7 +744,7 @@ func choose_expedition_draft(package_id: String) -> bool:
 	expedition_draft_changed.emit()
 	AudioManager.play_sfx("level_up")
 	if not saved:
-		notify("調校已在本趟生效，但自動存檔失敗；離開前請按 [F5] 重新儲存。")
+		notify("殘誓已在你身上，但自動存檔失敗；離開前請按 [F5] 再存一次。")
 	return true
 
 func expedition_draft_state() -> Dictionary:
@@ -729,7 +753,7 @@ func expedition_draft_state() -> Dictionary:
 		return state
 	var pending := String(_expedition.active.get("pending_draft", ""))
 	state["pending"] = pending
-	state["site_name"] = String(EXPEDITION_SCRIPT.draft_site(current_route_id, pending).get("name", "戰地據點"))
+	state["site_name"] = String(EXPEDITION_SCRIPT.draft_site(current_route_id, pending).get("name", "騎士遺骸"))
 	state["choices"] = _expedition.active.get("draft_choices", {}).duplicate(true)
 	for package_id: String in EXPEDITION_SCRIPT.DRAFT_PACKAGES:
 		var package: Dictionary = EXPEDITION_SCRIPT.DRAFT_PACKAGES[package_id]
@@ -742,29 +766,29 @@ func expedition_draft_state() -> Dictionary:
 
 func expedition_build_summary() -> String:
 	if not has_active_expedition() or current_scene_id != "wasteland":
-		return "戰地調校：無（僅本趟有效）"
+		return "殘誓：無"
 	var names: Array[String] = []
 	for package_id: String in _expedition.active.get("draft_choices", {}).values():
 		names.append(String(EXPEDITION_SCRIPT.DRAFT_PACKAGES.get(package_id, {}).get("name", package_id)))
-	var result := "戰地調校 %d/2：%s" % [names.size(), "、".join(names) if not names.is_empty() else "未選擇"]
+	var result := "殘誓 %d/2：%s" % [names.size(), "、".join(names) if not names.is_empty() else "未選擇"]
 	if not String(_expedition.active.get("pending_draft", "")).is_empty():
-		result += "｜尚有待選，回調校據點按 E"
+		result += "｜還有一道沒選，回遺骸旁按 E"
 	return result
 
 func _draft_effect_text(perk_id: String, before: int, after: int) -> String:
 	match perk_id:
 		"arc_overload":
-			return "連鎖傷害 %d → %d（140 範圍內最多 2 名其他敵人）" % [0 if before == 0 else 8 + before * 8, 8 + after * 8]
+			return "雷光傷害 %d → %d" % [0 if before == 0 else 8 + before * 8, 8 + after * 8]
 		"armor_piercer":
-			return "每發額外貫通 %d → %d 名敵人" % [before, after]
+			return "每發穿透 %d → %d 名敵人" % [before, after]
 		"vibro_rend":
-			return "近戰追加傷害 %d → %d，並額外擊退" % [0 if before == 0 else 6 + before * 6, 6 + after * 6]
+			return "揮砍追加傷害 %d → %d" % [0 if before == 0 else 6 + before * 6, 6 + after * 6]
 		"dodge_blast":
-			return "閃避起點衝擊傷害 %d → %d（100 範圍）" % [0 if before == 0 else 14 + before * 10, 14 + after * 10]
+			return "閃避火星傷害 %d → %d" % [0 if before == 0 else 14 + before * 10, 14 + after * 10]
 		"nano_salvage":
-			return "每次拾取恢復 HP／EP 各 %d → %d，並擊退周圍敵人" % [0 if before == 0 else 4 + before * 3, 4 + after * 3]
+			return "每次拾取回復生命與氣力 %d → %d" % [0 if before == 0 else 4 + before * 3, 4 + after * 3]
 		"scavenger_savant":
-			return "廢鐵掉落物拾取加成 +%d%% → +%d%%（不影響返村拆解）" % [before * 40, after * 40]
+			return "拾起的碎鐵 +%d%% → +%d%%" % [before * 40, after * 40]
 	return ""
 
 func add_item(item_id: String, amount := 1) -> void:
@@ -798,7 +822,7 @@ func has_terminal_controller() -> bool:
 
 func equip_item(item_id: String) -> bool:
 	if not can_equip(item_id):
-		notify("背包中沒有可裝備的物品：%s" % item_display_name(item_id))
+		notify("行囊裡沒有：%s" % item_display_name(item_id))
 		return false
 	var item := DataRegistry.get_equipment(item_id)
 	var slot := String(item.get("slot", "tool"))
@@ -826,9 +850,9 @@ func use_quick_slot(index: int) -> bool:
 		var banked := int(inventory.get(item_id, 0))
 		var in_haul := int(_expedition.active.get("haul", {}).get(item_id, 0))
 		if item_id == "ammo":
-			notify("彈藥資訊：可用 %d（庫存 %d／本趟 %d）。射擊自動消耗；選此格時左鍵使用近戰。" % [banked + in_haul, banked, in_haul])
+			notify("矢彈 %d（庫存 %d／身上 %d）。" % [banked + in_haul, banked, in_haul])
 		else:
-			notify("快捷欄 %d：%s（庫存 %d／本趟 %d）。此格只供查看材料；左鍵使用近戰。" % [index + 1, String(resource.get("name", item_id)), banked, in_haul])
+			notify("快捷欄 %d：%s（庫存 %d／身上 %d）" % [index + 1, String(resource.get("name", item_id)), banked, in_haul])
 		equipment_changed.emit()
 		return true
 	notify("快捷欄 %d 無法使用：%s" % [index + 1, item_id])
@@ -844,7 +868,7 @@ func set_quick_slot(index: int, item_id: String) -> bool:
 	if index < 0 or index >= quick_slots.size():
 		return false
 	if not inventory.has(item_id):
-		notify("背包中沒有 %s，無法放入快捷欄" % item_display_name(item_id))
+		notify("行囊裡沒有 %s" % item_display_name(item_id))
 		return false
 	quick_slots[index] = item_id
 	equipment_changed.emit()
@@ -915,30 +939,38 @@ func upgrade_weapon_level(item_id: String) -> bool:
 		return false
 	var item := DataRegistry.get_equipment(item_id)
 	if item.is_empty() or not ["weapon", "ranged"].has(String(item.get("slot", ""))):
-		notify("該裝備無法進行武器鍛造強化。")
+		notify("這件東西沒辦法再打。")
 		return false
 	var current_lvl := get_weapon_level(item_id)
 	if current_lvl >= 5:
-		notify("%s 已達最高鍛造等級 Lv.5。" % item_display_name(item_id))
+		notify("%s 已經打到極限了。" % item_display_name(item_id))
 		return false
 	var cost := get_weapon_upgrade_cost(item_id)
 	if not consume_item("scrap", cost):
-		notify("強化 %s 需要廢鐵 x%d。" % [item_display_name(item_id), cost])
+		notify("強化 %s 需要碎鐵 x%d" % [item_display_name(item_id), cost])
 		return false
 	weapon_levels[item_id] = current_lvl + 1
 	AudioManager.play_sfx("sfx_ui_upgrade")
 	request_feedback("level_up", 0.16)
-	notify("%s 強化至 Lv.%d（攻擊 +%d、冷卻縮短）" % [item_display_name(item_id), current_lvl + 1, current_lvl * 3])
+	notify("%s 強化至 +%d（攻擊 +%d，出手更快）" % [item_display_name(item_id), current_lvl + 1, current_lvl * 3])
 	equipment_changed.emit()
 	stats_changed.emit()
 	SaveManager.save_game(false)
 	return true
 
-func take_damage(amount: int) -> void:
-	if death_pending:
+## Armour turns aside a share of a blow and never all of it: the plate that makes the last
+## gate survivable must not make the first road harmless.
+func mitigated_damage(amount: int) -> int:
+	return maxi(1, roundi(amount * 100.0 / (100.0 + DEFENSE_WEIGHT * maxi(0, get_stat_bonus("defense")))))
+
+
+## source is where the blow came from; heavy blows can throw R-17 off his feet.
+func take_damage(amount: int, source := Vector2.INF, heavy := false) -> void:
+	if death_pending or evading:
 		return
-	var reduced: int = max(1, amount - get_stat_bonus("defense"))
+	var reduced := mitigated_damage(amount)
 	hp = max(0, hp - reduced)
+	last_hit = {"source": source, "heavy": heavy, "amount": reduced}
 	request_feedback("player_hit", 0.28)
 	AudioManager.play_sfx("hurt")
 	stats_changed.emit()
@@ -947,11 +979,11 @@ func take_damage(amount: int) -> void:
 		_death_sequence_generation += 1
 		request_feedback("player_dead", 0.58)
 		AudioManager.play_sfx("death")
-		notify("R-17 核心停機，維修艙正在回收機體。")
+		notify("你倒下了。井在叫你。")
 		call_deferred("_finish_death_sequence", _death_sequence_generation)
 
 func _finish_death_sequence(sequence_generation: int) -> void:
-	await get_tree().create_timer(1.25, false).timeout
+	await get_tree().create_timer(DEATH_SCENE_SECONDS, false).timeout
 	if sequence_generation != _death_sequence_generation or not death_pending:
 		return
 	retry_death_recovery()
@@ -981,6 +1013,36 @@ func heal_full() -> void:
 	hp = get_max_hp()
 	ep = get_max_ep()
 	stats_changed.emit()
+
+## Field repairs belong to the current expedition and travel with its saved ledger. Older
+## saves have no entry and simply start with a full set.
+func repair_charges() -> int:
+	if not has_active_expedition():
+		return 0
+	var stored: Variant = _expedition.active.get("repair", REPAIR_CHARGES)
+	return clampi(int(stored), 0, REPAIR_CHARGES) if typeof(stored) in [TYPE_INT, TYPE_FLOAT] else REPAIR_CHARGES
+
+func can_use_repair() -> bool:
+	return repair_charges() > 0 and hp > 0 and hp < get_max_hp() and not death_pending
+
+func use_repair() -> bool:
+	if not can_use_repair():
+		return false
+	_expedition.active["repair"] = repair_charges() - 1
+	hp = mini(get_max_hp(), hp + int(ceil(get_max_hp() * REPAIR_FRACTION)))
+	stats_changed.emit()
+	return true
+
+## The shade of the last death on this road, or an empty dictionary.
+func route_echo(route_id: String) -> Dictionary:
+	return _expedition.echo.duplicate(true) if String(_expedition.echo.get("route", "")) == route_id else {}
+
+func reclaim_echo() -> String:
+	var kept: Dictionary = _expedition.echo.get("haul", {})
+	_expedition.echo = {}
+	for item_id: String in kept:
+		add_field_item(item_id, int(kept[item_id]))
+	return _haul_summary(kept) if not kept.is_empty() else ""
 
 func spend_ammo(amount := 1) -> bool:
 	if amount <= 0:
@@ -1025,7 +1087,7 @@ func add_xp(amount: int) -> void:
 		upgrade_points += 1
 		AudioManager.play_sfx("level_up")
 		request_feedback("level_up", 0.22)
-		notify("R-17 等級提升，獲得 1 點維修升級點。")
+		notify("等級提升，得到 1 點升級點。")
 	stats_changed.emit()
 
 func spend_upgrade_point(kind: String) -> bool:
@@ -1039,17 +1101,17 @@ func spend_upgrade_point(kind: String) -> bool:
 		"hp":
 			hp_upgrade_level += 1
 			hp = get_max_hp()
-			notify("維修艙強化完成：HP 上限提升。")
+			notify("生命上限提升。")
 		"ep":
 			ep_upgrade_level += 1
 			ep = get_max_ep()
-			notify("能量核心調校完成：EP 上限提升。")
+			notify("氣力上限提升。")
 		"attack":
 			attack_upgrade_level += 1
-			notify("武器校準完成：攻擊力提升。")
+			notify("攻擊提升。")
 		"defense":
 			defense_upgrade_level += 1
-			notify("外殼補強完成：防禦提升。")
+			notify("防禦提升。")
 		_:
 			upgrade_points += 1
 			notify("未知的升級項目。")
@@ -1075,22 +1137,22 @@ func unlock_perk(perk_id: String) -> bool:
 	if not can_use_hub_services():
 		return false
 	if not PERKS_CATALOG.has(perk_id):
-		notify("未知的戰術晶片：%s" % perk_id)
+		notify("未知的誓印：%s" % perk_id)
 		return false
 	var perk_def: Dictionary = PERKS_CATALOG[perk_id]
 	var current_lvl: int = get_perk_level(perk_id)
 	var max_lvl: int = int(perk_def.get("max_level", 3))
 	if current_lvl >= max_lvl:
-		notify("%s 已達到最高等級 Lv.%d。" % [String(perk_def.get("name", perk_id)), max_lvl])
+		notify("%s 已到最高等級 %d。" % [String(perk_def.get("name", perk_id)), max_lvl])
 		return false
 	if upgrade_points <= 0:
-		notify("升級點數不足，擊殺敵人或提升等級可獲得升級點。")
+		notify("升級點不足。擊倒怪物可以提升等級。")
 		return false
 	upgrade_points -= 1
 	perks[perk_id] = current_lvl + 1
 	AudioManager.play_sfx("level_up")
 	request_feedback("level_up", 0.22)
-	notify("戰術晶片裝載成功：%s 提升至 Lv.%d！" % [String(perk_def.get("name", perk_id)), current_lvl + 1])
+	notify("%s 提升至 %d 級" % [String(perk_def.get("name", perk_id)), current_lvl + 1])
 	stats_changed.emit()
 	SaveManager.save_game(false)
 	return true
@@ -1101,7 +1163,7 @@ func disassemble_item(item_id: String, count: int = 1) -> Dictionary:
 	count = maxi(1, count)
 	var available := int(inventory.get(item_id, 0))
 	if available <= 0:
-		notify("背包中沒有該物品：%s" % item_display_name(item_id))
+		notify("行囊裡沒有：%s" % item_display_name(item_id))
 		return {}
 	count = mini(count, available)
 
@@ -1112,12 +1174,12 @@ func disassemble_item(item_id: String, count: int = 1) -> Dictionary:
 				count = available - 1
 			break
 	if count <= 0:
-		notify("無法拆解已裝備的武器或防具，請先卸下或更換裝備。")
+		notify("正在使用的裝備不能熔。先換下來。")
 		return {}
 
 	var yield_mats := get_disassemble_yield(item_id)
 	if yield_mats.is_empty():
-		notify("該物品無法被拆解：%s" % item_display_name(item_id))
+		notify("這個熔不了：%s" % item_display_name(item_id))
 		return {}
 
 	if not consume_item(item_id, count):
@@ -1144,7 +1206,7 @@ func disassemble_item(item_id: String, count: int = 1) -> Dictionary:
 	var summary_parts: Array[String] = []
 	for mat_id in total_gained.keys():
 		summary_parts.append("%s x%d" % [item_display_name(String(mat_id)), int(total_gained[mat_id])])
-	notify("拆解完成：%s x%d ➔ 獲得 %s" % [item_display_name(item_id), count, "、".join(summary_parts)])
+	notify("熔解 %s x%d，得到 %s" % [item_display_name(item_id), count, "、".join(summary_parts)])
 	SaveManager.save_game(false)
 	return total_gained
 
@@ -1207,7 +1269,7 @@ func batch_recycle_duplicates() -> Dictionary:
 			items_to_dismantle[item_id] = surplus
 
 	if items_to_dismantle.is_empty():
-		notify("沒有可拆解的多餘重複裝備。")
+		notify("沒有多餘的裝備可以熔。")
 		return {}
 
 	for item_id in items_to_dismantle.keys():
@@ -1227,26 +1289,29 @@ func record_enemy_defeated(boss := false, source_key := "") -> void:
 		advance_quest_counter("defeat_enemy", 1)
 		if boss:
 			advance_quest_counter("defeat_boss", 1)
+	if has_active_expedition() and defeated_enemies % REPAIR_KILLS == 0 and repair_charges() < REPAIR_CHARGES:
+		_expedition.active["repair"] = repair_charges() + 1
+		stats_changed.emit()
 	if defeated_enemies % 3 == 0:
 		add_field_item("ammo", 4)
-		notify("污染體掉落可用彈藥 x4。")
+		notify("拾到矢彈 x4")
 
 func start_quest(quest_id: String) -> bool:
 	if not can_deliver_quest_here():
-		notify("請先回到村莊或公會，再按 [J] 承接委託；出發前會替你標好路線。")
+		notify("回到村裡或公會，按 [J] 接差事。")
 		return false
 	if not active_quest_id.is_empty():
-		notify("目前已有進行中的委託：%s" % active_quest_summary())
+		notify("手上還有差事：%s" % active_quest_summary())
 		return false
 	if completed_quests.has(quest_id):
-		notify("這份委託已完成。")
+		notify("這樁差事已經交了。")
 		return false
 	var quest := DataRegistry.get_quest(quest_id)
 	if quest.is_empty():
-		notify("未知的委託：%s" % quest_id)
+		notify("沒有這樁差事：%s" % quest_id)
 		return false
 	if not is_quest_available(quest_id):
-		notify("此主線委託尚未解鎖，請先完成前置委託。")
+		notify("還不到時候。先把前面的差事做完。")
 		return false
 	active_quest_id = quest_id
 	var route_id := String(quest.get("route", ""))
@@ -1262,7 +1327,8 @@ func start_quest(quest_id: String) -> bool:
 		quest_progress[FIELD_OBJECTIVE_VERSION_KEY] = FIELD_OBJECTIVE_VERSION
 	if bool(quest.get("main_campaign", false)) and not CAMPAIGN_SCRIPT.outings(quest_id).is_empty():
 		quest_progress["campaign"] = CAMPAIGN_SCRIPT.new_state()
-	notify("已接下委託：%s" % String(quest.get("name", quest_id)))
+	request_feedback("contract", 0.0)
+	notify("接下差事：%s" % String(quest.get("name", quest_id)))
 	_emit_all()
 	SaveManager.save_game(false)
 	return true
@@ -1301,17 +1367,17 @@ func active_quest_requirements() -> Array[Dictionary]:
 		var entry := campaign_outing()
 		var count := CAMPAIGN_SCRIPT.outings(active_quest_id).size()
 		var banked := int(quest_progress["campaign"]["outing_index"])
-		var text := "章節行動已帶回 %d/%d 趟" % [banked, count]
+		var text := "走完 %d/%d 趟" % [banked, count]
 		if not entry.is_empty() and CAMPAIGN_SCRIPT.ready(entry, _campaign_results()):
-			text += "；本趟完成，須先從返村門帶回"
-		requirements.append({"kind": "campaign", "ready": entry.is_empty(), "optional": false, "text": text, "hint": "完成本趟章節行動；[M] 查看返村出口，走到閘門按 [E] 撤離。"})
+			text += "；這一趟做完了，走回村門才算數"
+		requirements.append({"kind": "campaign", "ready": entry.is_empty(), "optional": false, "text": text, "hint": "做完這一趟的事，再走回村門按 [E]。"})
 	if _active_field_objective_is_required(active_quest_id):
 		var field: Dictionary = quest.get("field_objective", {})
 		var ready := field_objective_status(active_quest_id)
-		var text := "現場行動：" + String(field.get("name", "現場目標"))
+		var text := "途中之事：" + String(field.get("name", "途中之事"))
 		if ready and has_active_expedition() and _expedition.active["fields"].get(String(field.get("id", "")), false):
-			text += "（本趟完成，待返村）"
-		requirements.append({"kind": "field", "ready": ready, "optional": false, "text": text, "hint": "沿 [M] 找「%s」，靠近按 [E]。" % String(field.get("name", "現場目標"))})
+			text += "（做完了，待返村）"
+		requirements.append({"kind": "field", "ready": ready, "optional": false, "text": text, "hint": "看 [M] 找「%s」，靠近按 [E]。" % String(field.get("name", "途中之事"))})
 	for objective: Dictionary in quest.get("objectives", []):
 		var kind := String(objective.get("type", ""))
 		var amount := int(objective.get("amount", 0))
@@ -1323,19 +1389,19 @@ func active_quest_requirements() -> Array[Dictionary]:
 			var total := quest_item_count(item_id)
 			var banked := int(inventory.get(item_id, 0))
 			ready = total >= amount
-			text = "交付%s %d/%d" % [item_display_name(item_id), total, amount]
+			text = "%s %d/%d" % [item_display_name(item_id), total, amount]
 			if total > banked:
-				text += "（庫存 %d＋本趟 %d）" % [banked, total - banked]
-			hint = "還需%s x%d；交付前請保留材料。" % [item_display_name(item_id), maxi(0, amount - total)]
+				text += "（庫存 %d＋身上 %d）" % [banked, total - banked]
+			hint = "還差%s x%d，交差前別用掉。" % [item_display_name(item_id), maxi(0, amount - total)]
 		elif kind == "defeat":
 			var counter := String(objective.get("counter", "defeat_enemy"))
 			var total := quest_counter_value(counter)
 			var provisional := total - int(quest_progress.get(counter, 0))
 			ready = total >= amount
-			text = "%s %d/%d" % ["擊敗本區 Boss" if counter == "defeat_boss" else "擊倒本區污染體", total, amount]
+			text = "%s %d/%d" % ["擊倒吞噬核心" if counter == "defeat_boss" else "擊倒本區怪物", total, amount]
 			if provisional > 0:
-				text += "（含本趟 %d）" % provisional
-			hint = text + "；其餘條件按 [J]。"
+				text += "（這一趟 %d）" % provisional
+			hint = text + "，其餘看 [J]。"
 		elif kind == "discover":
 			var route_id := String(objective.get("route", ""))
 			var event_id := String(objective.get("event", ""))
@@ -1343,8 +1409,8 @@ func active_quest_requirements() -> Array[Dictionary]:
 			var found := has_story_discovery(route_id, event_id)
 			var pending := story_discovery_needs_extraction(route_id, event_id)
 			ready = _quest_discovery_ready(route_id, event_id)
-			text = "%s（%s）" % [String(event.get("name", "現場紀錄")), "已讀，待該路線撤離" if pending else ("已帶回" if found else "未調查")]
-			hint = "紀錄已讀，仍須從「%s」成功返村。" % String(DataRegistry.get_wasteland_route(route_id).get("name", route_id)) if pending else "調查「%s」，靠近按 E [M]。" % String(event.get("name", "現場紀錄"))
+			text = "%s（%s）" % [String(event.get("name", "現場紀錄")), "已讀，待返村" if pending else ("已帶回" if found else "未尋得")]
+			hint = "讀過了，還得從「%s」走回村門。" % String(DataRegistry.get_wasteland_route(route_id).get("name", route_id)) if pending else "尋找「%s」，位置看 [M]。" % String(event.get("name", "現場紀錄"))
 		else:
 			continue
 		if not ready and kind == "collect":
@@ -1357,9 +1423,9 @@ func active_quest_requirements_text() -> String:
 	var optional: Array[String] = []
 	for requirement: Dictionary in active_quest_requirements():
 		if requirement["optional"]:
-			optional.append("選讀，不影響交付｜" + String(requirement["text"]))
+			optional.append("可尋，不影響交差｜" + String(requirement["text"]))
 		else:
-			required.append("%s｜%s" % ["已達成" if requirement["ready"] else "待完成", String(requirement["text"])])
+			required.append("%s｜%s" % ["已齊" if requirement["ready"] else "未齊", String(requirement["text"])])
 	required.append_array(optional)
 	return "\n".join(required)
 
@@ -1420,13 +1486,13 @@ func _active_field_objective_is_required(quest_id: String) -> bool:
 
 func complete_active_quest() -> bool:
 	if active_quest_id.is_empty():
-		notify("目前沒有可交付的委託。")
+		notify("手上沒有差事可交。")
 		return false
 	if not can_deliver_quest_here():
-		notify("按 [M] 查看返村出口，走到閘門按 [E] 撤離；返村後按 [J] 交付物資。")
+		notify("先走回村門按 [E]（位置看 [M]），回村再按 [J] 交差。")
 		return false
 	if not is_active_quest_ready():
-		notify("委託尚未達標。" + get_journey_hint())
+		notify("還沒齊。" + get_journey_hint())
 		return false
 	var quest := DataRegistry.get_quest(active_quest_id)
 	if quest.is_empty() or completed_quests.has(active_quest_id):
@@ -1443,10 +1509,12 @@ func complete_active_quest() -> bool:
 	active_quest_id = ""
 	quest_progress.clear()
 	add_xp(35)
-	notify("委託完成：%s" % String(quest.get("name", completed_id)))
+	notify("差事完成：%s" % String(quest.get("name", completed_id)))
 	_emit_all()
 	var saved: bool = SaveManager.save_game(false)
-	dialogue_requested.emit("米婭", "委託回報", quest_completion_report(completed_id, saved))
+	dialogue_requested.emit("米婭", "差事回報", quest_completion_report(completed_id, saved))
+	if completed_id == "facility_memory":
+		story_finished.emit()
 	return true
 
 func quest_completion_report(quest_id: String, saved := true) -> String:
@@ -1455,7 +1523,7 @@ func quest_completion_report(quest_id: String, saved := true) -> String:
 	completion_text += "\n\n報酬：%s" % quest_reward_summary(quest_id)
 	var consequence := campaign_consequence_summary(quest_id)
 	if not consequence.is_empty():
-		completion_text += "\n現場決策：" + consequence
+		completion_text += "\n你的抉擇：" + consequence
 	var preparation := String(quest.get("preparation_hint", ""))
 	if not preparation.is_empty():
 		completion_text += "\n整備：%s" % preparation
@@ -1483,15 +1551,13 @@ func quest_completion_story(quest_id: String) -> String:
 	if field_objective is Dictionary and not field_objective.is_empty():
 		if not field_objective_status(quest_id):
 			completion_text = String(quest.get("legacy_completion_text", completion_text))
-		var field_result := "已完成" if field_objective_status(quest_id) else "未要求（此委託在更新前已承接）"
-		completion_text += "\n現場行動：%s（%s）。" % [String(field_objective.get("name", "現場行動")), field_result]
 	if quest_id == "facility_memory" and completed_quests.has("metropolis_archive"):
 		var city_record := campaign_consequence_summary("metropolis_archive")
 		if not city_record.is_empty():
-			completion_text += "\n姓名公開範圍沿用都心紀錄：\n" + city_record
+			completion_text += "\n井邊的牆，照白塔那天的決定：\n" + city_record
 	if campaign_completed:
 		for revelation in discovered_optional_revelations:
-			completion_text += "\n\n米婭把你發現的線索記進公會紀錄：" + revelation
+			completion_text += "\n\n米婭把你帶回的事寫進冊子：" + revelation
 	return completion_text
 
 func can_deliver_quest_here() -> bool:
@@ -1512,22 +1578,22 @@ func quest_objectives_summary(quest_id: String) -> String:
 		var kind := String(objective.get("type", ""))
 		var amount := int(objective.get("amount", 0))
 		if kind == "collect":
-			parts.append("交付%s x%d" % [item_display_name(String(objective.get("item", ""))), amount])
+			parts.append("%s x%d" % [item_display_name(String(objective.get("item", ""))), amount])
 		elif kind == "defeat":
-			parts.append("%s x%d" % ["擊敗 Boss" if String(objective.get("counter", "")) == "defeat_boss" else "擊倒當地污染體", amount])
+			parts.append("%s x%d" % ["擊倒吞噬核心" if String(objective.get("counter", "")) == "defeat_boss" else "擊倒怪物", amount])
 		elif kind == "discover":
 			var event := DataRegistry.get_event(String(objective.get("event", "")))
-			parts.append("%s%s" % ["選讀：" if bool(objective.get("optional", false)) else "調查：", String(event.get("name", "現場紀錄"))])
+			parts.append("%s%s" % ["可尋：" if bool(objective.get("optional", false)) else "尋找：", String(event.get("name", "現場紀錄"))])
 	var field_objective: Variant = quest.get("field_objective", {})
 	if field_objective is Dictionary and not field_objective.is_empty():
-		var field_status := "新承接時須完成"
+		var field_status := "接下後要做"
 		if field_objective_status(quest_id):
 			field_status = "已完成"
 		elif quest_id == active_quest_id and not _active_field_objective_is_required(quest_id):
-			field_status = "既有進度不要求"
+			field_status = "舊差事，無須"
 		elif quest_id == active_quest_id:
 			field_status = "待完成"
-		parts.append("現場行動：%s（%s）" % [String(field_objective.get("name", "現場行動")), field_status])
+		parts.append("途中之事：%s（%s）" % [String(field_objective.get("name", "途中之事")), field_status])
 	return "、".join(parts)
 
 func get_journey_hint() -> String:
@@ -1535,33 +1601,33 @@ func get_journey_hint() -> String:
 		var next_id := next_story_quest_id()
 		if not next_id.is_empty():
 			var next_name := String(DataRegistry.get_quest(next_id).get("name", next_id))
-			return "按 [J] 開啟委託頁，承接「%s」。" % next_name if can_deliver_quest_here() else "[M] 查看地圖，走到返村閘門按 [E] 撤離，再回村按 [J] 承接「%s」。" % next_name
+			return "按 [J] 接下「%s」。" % next_name if can_deliver_quest_here() else "走回村門按 [E]（位置看 [M]），再按 [J] 接下「%s」。" % next_name
 		for quest in DataRegistry.quests:
 			if not completed_quests.has(String(quest.get("id", ""))):
-				return "供水已恢復；回村後按 [J] 承接剩餘支線，或按 [K] 補查紀錄。"
-		return "本篇完成。回村與艾達、艾倫交談；可繼續探索支路、回收與鍛造。"
+				return "水回來了。還有支線可接 [J]，或翻翻手記 [K]。"
+		return "水回來了。去跟艾達和艾倫說說話。路都還通著。"
 	if is_active_quest_ready():
-		return "按 [J] 開啟委託頁交付並領取報酬；公會回報櫃台也可按 [E]。" if can_deliver_quest_here() else "目標齊備；[M] 查看返村出口，走到閘門按 [E] 撤離，返村後按 [J] 交付。"
+		return "東西齊了，按 [J] 交差。" if can_deliver_quest_here() else "東西齊了。走回村門按 [E]（位置看 [M]），回村按 [J] 交差。"
 	var quest := DataRegistry.get_quest(active_quest_id)
 	var route_id := String(quest.get("route", ""))
 	var route_name := String(DataRegistry.get_wasteland_route(route_id).get("name", route_id))
 	if can_deliver_quest_here() and has_authored_campaign() and campaign_outing().is_empty():
 		for requirement: Dictionary in active_quest_requirements():
 			if not requirement["optional"] and not requirement["ready"]:
-				var departure := "公會出擊門" if current_scene_id == "guild" else "村莊路線門"
-				return "兩趟行動已帶回；%s 前往「%s」的%s按 [E] 出發；[M] 查看地圖。" % [String(requirement["hint"]), route_name, departure]
+				var departure := "公會大門" if current_scene_id == "guild" else "村莊路線門"
+				return "兩趟都走完了；%s 往「%s」，到%s按 [E] 出發。" % [String(requirement["hint"]), route_name, departure]
 	if current_scene_id == "guild":
-		return "到公會出擊門按 [E] 前往「%s」；[M] 查看地圖。%s" % [route_name, campaign_journey_hint() if has_authored_campaign() and not campaign_outing().is_empty() else "完整目標按 [J]。"]
+		return "到公會大門按 [E] 前往「%s」。%s" % [route_name, campaign_journey_hint() if has_authored_campaign() and not campaign_outing().is_empty() else "詳情看 [J]。"]
 	if current_scene_id != "wasteland":
-		return "到村莊「%s」路線門按 [E] 出發；[M] 查看地圖。%s" % [route_name, campaign_journey_hint() if has_authored_campaign() and not campaign_outing().is_empty() else "完整目標按 [J]。"]
+		return "到村裡「%s」的門按 [E] 出發。%s" % [route_name, campaign_journey_hint() if has_authored_campaign() and not campaign_outing().is_empty() else "詳情看 [J]。"]
 	if current_route_id != route_id:
-		return "本區擊殺不計入目前委託，但回收材料仍可帶回村。[M] 查看返村出口，走到閘門按 [E] 撤離，再到「%s」路線門按 [E] 出發。" % route_name
+		return "手上的差事不在這裡。先走回村門按 [E]，再從「%s」的門出發。" % route_name
 	if has_authored_campaign() and not campaign_outing().is_empty():
 		return campaign_journey_hint()
 	for requirement: Dictionary in active_quest_requirements():
 		if not requirement["optional"] and not requirement["ready"]:
 			return String(requirement["hint"])
-	return "按 [J] 確認目前委託的剩餘目標。"
+	return "還缺什麼，看 [J]。"
 
 func active_quest_summary() -> String:
 	if active_quest_id.is_empty():
@@ -1578,23 +1644,23 @@ func active_quest_summary() -> String:
 			parts.append("%s %d/%d" % [item_display_name(item_id), quest_item_count(item_id), amount])
 		elif kind == "defeat":
 			var counter := String(objective.get("counter", "defeat_enemy"))
-			var objective_name := "擊敗 Boss" if counter == "defeat_boss" else "擊倒污染體"
+			var objective_name := "擊倒吞噬核心" if counter == "defeat_boss" else "擊倒怪物"
 			parts.append("%s %d/%d" % [objective_name, quest_counter_value(counter), amount])
 		elif kind == "discover":
 			var route_id := String(objective.get("route", ""))
 			var event_id := String(objective.get("event", ""))
 			var event: Dictionary = DataRegistry.get_event(event_id)
-			var prefix := "選讀線索" if bool(objective.get("optional", false)) else "調查線索"
-			var state := "已發現" if has_story_discovery(route_id, event_id) else "未發現"
+			var prefix := "可尋" if bool(objective.get("optional", false)) else "尋找"
+			var state := "已尋得" if has_story_discovery(route_id, event_id) else "未尋得"
 			if story_discovery_needs_extraction(route_id, event_id):
-				state = "已記錄，待該路線撤離"
+				state = "已讀，待返村"
 			parts.append("%s：%s" % [prefix, "%s（%s）" % [String(event.get("name", event_id)), state]])
 	var field_objective: Variant = quest.get("field_objective", {})
 	if field_objective is Dictionary and not field_objective.is_empty():
 		var field_state := "已完成" if field_objective_status(active_quest_id) else "待完成"
 		if not _active_field_objective_is_required(active_quest_id) and not field_objective_status(active_quest_id):
-			field_state = "既有進度不要求"
-		parts.append("現場行動：%s（%s）" % [String(field_objective.get("name", "現場行動")), field_state])
+			field_state = "舊差事，無須"
+		parts.append("途中之事：%s（%s）" % [String(field_objective.get("name", "途中之事")), field_state])
 	return "%s：%s" % [String(quest.get("name", active_quest_id)), _join_strings(parts, "、")]
 
 func has_story_discovery(route_id: String, event_id: String) -> bool:
@@ -1612,7 +1678,7 @@ func get_story_summary() -> String:
 		total += 1
 		if has_story_discovery(String(event.get("route", "")), String(event.get("id", ""))):
 			found += 1
-	return "劇情線索：%d/%d｜%s" % [found, total, get_village_water_summary()]
+	return "手記：%d/%d｜%s" % [found, total, get_village_water_summary()]
 
 func get_village_water_stage() -> int:
 	# Derived from existing completions; no new persistent field or save version.
@@ -1623,10 +1689,10 @@ func get_village_water_stage() -> int:
 func get_village_water_summary() -> String:
 	match get_village_water_stage():
 		2:
-			return "村莊供水：穩定回流，仍需配給"
+			return "井水：每戶一天三杯"
 		1:
-			return "村莊供水：臨時細流，主水路待修"
-	return "村莊供水：停擺，先接南門旁路"
+			return "井水：一線細流"
+	return "井水：乾涸"
 
 func next_story_quest_id() -> String:
 	if not active_quest_id.is_empty() and bool(DataRegistry.get_quest(active_quest_id).get("main_campaign", false)):
@@ -1696,10 +1762,10 @@ func story_dialogue_for_npc(npc: Dictionary) -> String:
 			var text := String(story_line.get("text", ""))
 			if not text.is_empty():
 				if story_line.has("requires_campaign_completed"):
-					text += "\n\n下一步：" + get_journey_hint()
+					text += "\n\n" + get_journey_hint()
 				return text
 	if authored:
-		return String(npc.get("repeat_line", npc.get("line", ""))) + "\n目前行動：" + get_journey_hint()
+		return String(npc.get("repeat_line", npc.get("line", ""))) + "\n\n" + get_journey_hint()
 	return ""
 
 func notify(message: String) -> void:
@@ -1714,7 +1780,7 @@ func close_dialogue() -> void:
 func talk_to_npc(npc_id: String) -> bool:
 	var npc := DataRegistry.get_npc(npc_id)
 	if npc.is_empty():
-		notify("未知的 NPC：%s" % npc_id)
+		notify("找不到人：%s" % npc_id)
 		return false
 	var first_time := not talked_npcs.has(npc_id)
 	var story_line := story_dialogue_for_npc(npc)
@@ -1745,7 +1811,7 @@ func campaign_npc_record(npc_id: String) -> String:
 	if not consequence_quest.is_empty():
 		var consequence := campaign_consequence_summary(consequence_quest)
 		if not consequence.is_empty():
-			return "\n\n已帶回的處置紀錄：\n" + consequence
+			return "\n\n你的抉擇：\n" + consequence
 	return ""
 
 func capture_runtime_state() -> Dictionary:
@@ -2217,6 +2283,8 @@ func _ensure_input_actions() -> void:
 	_register_key("attack_melee", KEY_SPACE)
 	_register_mouse("attack_ranged", MOUSE_BUTTON_RIGHT)
 	_register_key("dash", KEY_SHIFT)
+	_register_key("field_repair", KEY_R)
+	_register_key("toggle_load", KEY_F)
 
 func _register_key(action_name: String, physical_key: Key) -> void:
 	if not InputMap.has_action(action_name):

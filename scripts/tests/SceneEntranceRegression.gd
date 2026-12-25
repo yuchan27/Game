@@ -41,7 +41,7 @@ func _run() -> void:
 	_expect(overlay != null and bool(overlay.get("arriving")), "second region reaches its arrival title")
 	if overlay != null:
 		var label := overlay.get("title_label") as Label
-		_expect(label != null and label.text == "回收者公會", "arrival title matches the loaded destination")
+		_expect(label != null and label.text == "井約公會", "arrival title matches the loaded destination")
 		var key := InputEventKey.new()
 		key.pressed = true
 		key.keycode = KEY_ENTER

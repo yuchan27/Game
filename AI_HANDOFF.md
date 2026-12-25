@@ -1,43 +1,79 @@
 # Current technical handoff
 
-Updated: 2026-10-25 (Asia/Taipei). Read `AGENTS.md` before editing.
+Read [AGENTS.md](AGENTS.md) first. The game is now 《涸井騎士》, a new work built on this
+codebase: world, story, vocabulary and mechanics are in
+[GAME_DESIGN_V2.md](docs/GAME_DESIGN_V2.md), which overrides older world notes and the brief in
+[CLAUDE.md](CLAUDE.md) where they differ. Detailed runs are in [QA_REPORT.md](docs/QA_REPORT.md).
 
-## Goal and workspace
+## State on 2026-12-26
 
-The user wants a coherent story and enjoyable, playable expedition loop before the next broad art pass. Preserve the existing Godot game and complete the current plan incrementally. A final GitHub upload is explicitly authorized, but only after the changed scope and validation are reviewed; never force-push.
+The redesign is on `main` (renamed from `wip/codex-3d-game-progress` on 2026-12-26), on top of
+`07cfa8b`. Branches holding unmerged work were kept:
+`safeguard/player-art-ep-before-pull` (zheyu-94) and `yuchan`.
+Original art and audio are untouched; new files sit beside them. IDs, rewards, prerequisites and
+the save version did not change. `config/name` stays `FirstGame` because it decides the save folder.
 
-- Git/Godot root: `C:\Code\Game\first-game` (`C:\Code\Game` is only the parent workspace).
-- Branch: `codex/story-and-scene-pass`; starting HEAD: `4ab05f086f720273fc78db34d50d423997deb301`.
-- Verified engine: Godot `4.6.3.stable.official.7d41c59c4`.
-- The tree contains extensive existing modifications, deletions, untracked game assets and visual-review history. Preserve it; do not reset, clean, or stage everything with `git add .`.
-- Never read or write the real player save. All journeys use Temp profiles.
-- User project instructions require task subagents to use `gpt-6-luna` / `max`; do not use Gemini or create user-facing side chats.
+### Text
 
-## Design contracts
+Every player-facing string was rewritten: `data/`, `GameState.gd`, `HUD.gd`, scenes and systems.
+`test_player_text_belongs_to_the_dry_well_world` rejects retired vocabulary. Recorded voices
+belong to the old script, so `AudioManager.VOICE` is empty and the files stay on disk.
 
-- Six contracts and twelve authored outings. Chapters 1–4 are available in free order; Chapter 5 follows the first four; Chapter 6 follows Chapter 5.
-- Keep quest/action IDs, prerequisites, reward amounts, one-active-contract behavior, save shape, and settlement rules stable. Preserve optional, discovery-gated evidence.
-- First outings bank haul only on safe extraction; Guild hand-in completes the contract and prevents duplicate rewards.
-- Current story centers on rationed village water, staged sample evidence, Alan's consent-limited archive decision, and a finite-water ending. Do not reveal optional findings before discovery.
-- Continue story/gameplay acceptance before broad art replacement. Do not call target expedition pacing measured.
+### Motion and combat
 
-## Latest verified evidence
+- `PlayerMotionRig.gd` composites cape, legs, upper body and weapon. Art: `assets/sprites/player/motion_v3/`
+  (32 facings, 33 clips). When `motion_v4/r17_motion_v4.json` exists it is used instead: bodies are
+  empty-handed and `weapon/<item_id>/<action>` draws the equipped item. Weapon pages load on equip.
+- Hurt: `hit`, `hit_back`, `legs/stagger`; heavy blows play `full/knockdown` then `full/getup`, and he
+  may roll once he starts to rise. Drinking plays `heal`. `GameState.last_hit` carries source and weight.
+- Stance: melee pressure breaks an enemy for 2.1 s. The next blade strike is an execution
+  (`full/critical`, 0.92 s, untouchable) for 2.4 times damage; other weapons strike normally.
+- Shots match their weapon: bolt, lead ball, arc, acid, or a mortar shell that bursts for 92 px.
+  Enemy wind-ups are 0.34 s, heavy 0.62 s, boss 0.52 s; a knockdown cannot repeat within 5 s. A crowd takes turns:
+  two attackers at most, starts 0.4 s apart. Letting go of a wheel loses progress slowly, and the
+  road sends nobody new while it is being turned.
+- Item icons come from the held models: `assets/sprites/items/drywell/icon_<id>.png`.
+- Seven enemies use `assets/sprites/enemies/motion_v3/`. The boss has two pages and draws at 1.5.
+- `EchoKnight.gd`: the last death kneels where it happened and returns half of that haul when beaten.
+  Stored in the optional ledger key `echo`. Field flasks use the optional key `repair`.
+- Loads: while carrying a contract item he cannot sprint and rolls cost 10; F sets it down.
+- Pose sprites do not use physics interpolation; `WorldBackdrop` draws at `z_index` -10.
+- The first expedition keeps the authored seed. Later ones vary by the saved expedition id.
 
-- Current Godot 4.6.3 `visual` QA: **29/29 steps**, source-tree SHA-256 `01b5f899e0f433a7c806eb1b2bcfe38b236fe169dc9c5a25ec316584bf172711`. Visual review **77/77 captures, 320/320 checks**, 0 failures/errors. Cold-narrow output **11/11 captures, 53/53 checks**. Pause and staged death recovery were live-resized from 1280×720 to 800×600; original-size captures reviewed. 800×600 remains candidate physical-window evidence; its content viewport is 1024×768. Report and captures are linked from `docs/SCREEN_STATE_MATRIX.md`.
-- Latest docs/Skills profile before the Chapter 4 wording clarification: `20261025T021833Z-cb858328`, **3/3 steps**, tool tests **25/25**, project-data tests **35/35**, documentation/Skill frontmatter **0 issues**. Report is in `C:\Users\wuwu6\AppData\Local\Temp\first-game-qa\20261025T021833Z-cb858328\qa-report.json`; the later wording and driver bookkeeping edits have not been rerun per the no-new-tests instruction.
-- First-contract isolated GUI journey `FirstChapterCurrentCopy-20261025T002852Z-40e59065`: **109/109 checks** for both Scrap Highway trips, extraction, one-time Guild delivery, isolated checksummed save reload and duplicate-reward prevention. It is an older source snapshot, covers only the covered-long route, and is not human playtesting.
-- Chapter 2 isolated GUI journey `20261025T025900Z-rerun`: **50/50 checks, zero failures**. It completed two outings, the physical purge-air choice, E-held actions, both extractions, return to Guild, optional-ledger readiness without revealing its result, exact hand-in rewards, isolated checksummed save reload, and duplicate-reward prevention. Report: `C:\Users\wuwu6\AppData\Local\Temp\chapter2-journey\20261025T025900Z-rerun\chapter2-journey-report.json`; source-tree hash `67b7cce96b9c60c31ff8ae1144d530e1b1ba5deb43438a2688dd1314f9b939b7`. It used an isolated Temp profile; the real player save was untouched. The report's derived `unverified_branches` field conflicts with the passing optional-ledger checks; that metadata bookkeeping is corrected in the current tree but has not been rerun. The alternate settle-sample choice remains untested.
-- The Chapter 4 factory contract description now explicitly marks its black-box discovery as optional; the required order-reading action remains separate. This player-facing wording edit has not been validated in a fresh run.
-- Detailed current QA and chronological evidence: `docs/QA_REPORT.md`; release limits: `docs/RELEASE_READINESS.md`; current screen coverage: `docs/SCREEN_STATE_MATRIX.md`.
+### Music
 
-## Current architecture and safety
+`ScorePlayer.gd` (child of `AudioManager`, not an autoload) plays cues made of synchronous stems from
+`assets/audio/score/`. Exploration becomes battle by moving volumes; the boss has two stages, his fall
+leaves 3.2 s of silence, low life closes a low-pass filter, the village gains a layer per water stage.
+Missing files fall back to the older tracks and effects through `FALLBACK_MUSIC` and `RECORDED`.
 
-Data-driven JSON defines route, action and story progression. `GameState` owns campaign transactions and persistence; `SceneRouter` owns scene transitions; the HUD exposes journal, contract, inventory, workshop, terminal, map and recovery panels. `SaveManager` checksums the encoded JSON payload. Preserve those owners and compatibility while fixing only demonstrated behavior.
+### Interface and world
 
-`assets/world_v3/` is not used as current runtime data, but current art-direction documents and source snapshots reference it as provenance; retain it unless those records are deliberately migrated. QA copies now skip PNGs and `.png.import` files under `docs/` only; runtime `assets/` PNGs remain included.
+`Epilogue.gd` plays after the last contract report is closed. `KnightMirror.gd` shows the equipped knight.
 
-## Next actions
+`UiKit.gd` owns the look; see [UI_DESIGN_SYSTEM.md](docs/UI_DESIGN_SYSTEM.md). `WorldLighting.gd` adds
+ambient, lantern, object lights and cloud shadow.
 
-1. Continue end-to-end journeys for Chapters 3–6, alternate outcomes, death/partial-return behavior and legacy saves; make further changes only against source evidence.
-2. When tests are authorized again, rerun the Chapter 2 report-bookkeeping correction and Chapter 4 story-copy change, then cover the remaining gameplay and save/IO paths.
-3. Keep full campaign acceptance, human pacing, Windows export, supported-size policy, comparable performance and broad art acceptance open. This is a development checkpoint, not release-ready.
+## Tools
+
+- `scripts/tools/run_qa.py` as before. Journey drivers use wall-clock limits: run them alone.
+- `AssetAuditRunner.tscn` asks the running game which file every villager, enemy, weapon, icon, landmark, cue and
+  effect really uses and fails on any stand-in.
+- `CampaignJourneyBoot.tscn` (`--chapters 1,2,3,4,5,6 --option 0|1 --clumsy 0..1 --trace 1` plus the
+  isolation arguments) finds its own way, fights, dies and tries again. Headless with `--fixed-fps 60`
+  the whole campaign takes under three minutes; `--clumsy` is the share of blows it fails to dodge.
+- `CampaignSweepRunner.tscn` plays every authored outing in the real scenes, headless, with
+  `--quest <id> --option <0|1>`. It proves completion, not walking or balance.
+- Villagers and well workers: `assets/sprites/npcs/motion_v3/` (16 facings; `idle`/`talk`, workers
+  `idle`/`move`/`fear`) drawn by `VillagerBody.gd`. Portraits are 192x192 and shown at whole or half size.
+- Blender sources: [docs/art-direction/motion_v3](docs/art-direction/motion_v3). They run on this computer with
+  Python 3.11 and `pip install "bpy==4.5.*"`; `source/landmarks/iron_beast.py` reproduces its picture exactly.
+
+## Open
+
+1. Nobody has listened to the music yet. The score (28 tracks and ambience loops, 8 stingers, 81 effects) is
+   played by CC0 sampled instruments and own synthesis; sources, MIDI and mixing notes are in
+   `docs/audio/score_source/`, licences in `assets/audio/score/LICENSES.md`.
+2. All six chapters are walked end to end with injected keys by `CampaignJourneyDriver.gd` at several
+   skill levels. A person's sense of pacing and difficulty is still unmeasured.
+3. A Windows executable needs Godot export templates; the exported pack itself runs.

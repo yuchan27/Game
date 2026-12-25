@@ -3,6 +3,8 @@ extends Control
 
 signal finished
 
+const UiKit := preload("res://scripts/ui/UiKit.gd")
+
 var veil := 0.0
 var reveal := 0.0
 var arriving := false
@@ -26,13 +28,15 @@ func _ready() -> void:
 	title_label = get_child(0) as Label
 	subtitle_label = get_child(1) as Label
 	skip_label = get_child(2) as Label
-	title_label.add_theme_font_size_override("font_size", 32)
-	title_label.add_theme_color_override("font_color", Color("e6cd96"))
+	theme = UiKit.make_theme()
+	title_label.add_theme_font_override("font", UiKit.display_font())
+	title_label.add_theme_font_size_override("font_size", 40)
+	title_label.add_theme_color_override("font_color", UiKit.BONE)
 	subtitle_label.add_theme_font_size_override("font_size", 18)
 	subtitle_label.add_theme_color_override("font_color", Color("b9b3a6"))
 	skip_label.add_theme_font_size_override("font_size", 13)
 	skip_label.add_theme_color_override("font_color", Color("9c9586"))
-	skip_label.text = "Enter／空白鍵／Esc　略過轉場"
+	skip_label.text = "Enter／空白鍵／Esc　略過"
 	resized.connect(_layout)
 	_layout()
 

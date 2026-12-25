@@ -11,14 +11,16 @@ var pooled_projectiles: Array[Area2D] = []
 func _ready() -> void:
 	add_to_group("projectile_pool")
 
-func fire_projectile(start: Vector2, dir: Vector2, damage: int, target_group := "enemy") -> bool:
+func fire_projectile(start: Vector2, dir: Vector2, damage: int, target_group := "enemy", kind := "bolt", speed := 560.0) -> bool:
 	if active_count >= max_projectiles:
-		GameState.notify("彈幕已達上限，請等待前一波子彈消散。")
+		GameState.notify("射得太密了，等一等。")
 		return false
 	var projectile := _get_projectile()
 	if projectile == null:
 		return false
 	active_count += 1
+	projectile.kind = kind
+	projectile.speed = speed
 	projectile.setup_pooled(start, dir, damage, self, target_group)
 	return true
 

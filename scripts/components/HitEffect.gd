@@ -1,32 +1,52 @@
 extends Node2D
 class_name HitEffect
+## Contact burst: a white core for two frames, then square sparks thrown along the blow.
 
-var effect_color := Color(0.35, 0.95, 0.25, 0.85)
-var particle_count := 10
-var spread := 22.0
+const LIFETIME := 0.30
 
-func setup(kind := "pollution") -> void:
+var effect_color := Color(0.55, 0.86, 0.30)
+var direction := Vector2.ZERO
+var _age := 0.0
+var _sparks: Array[Dictionary] = []
+
+
+func setup(kind := "pollution", blow := Vector2.ZERO) -> void:
+	direction = blow.normalized()
 	match kind:
 		"spark":
-			effect_color = Color(1.0, 0.72, 0.22, 0.9)
+			effect_color = Color(1.0, 0.72, 0.28)
 		"core":
-			effect_color = Color(0.95, 0.12, 0.16, 0.9)
-		_:
-			effect_color = Color(0.35, 0.95, 0.25, 0.85)
-	queue_redraw()
+			effect_color = Color(0.95, 0.24, 0.20)
+	for index in range(13):
+		var spread := randf_range(-0.85, 0.85) if direction != Vector2.ZERO else randf_range(-PI, PI)
+		_sparks.append({
+			"velocity": Vector2.from_angle(direction.angle() + spread) * randf_range(70.0, 270.0) * Vector2(1.0, 0.72),
+			"size": float(randi_range(2, 4)), "life": randf_range(0.55, 1.0)})
+
 
 func _ready() -> void:
-	z_index = 75
-	var tween := create_tween()
-	tween.set_parallel(true)
-	tween.tween_property(self, "scale", Vector2(1.65, 1.65), 0.24)
-	tween.tween_property(self, "modulate:a", 0.0, 0.24)
-	tween.finished.connect(queue_free)
+	z_index = 9
+
+
+func _process(delta: float) -> void:
+	_age += delta
+	if _age >= LIFETIME:
+		queue_free()
+		return
+	queue_redraw()
+
 
 func _draw() -> void:
-	for i in range(particle_count):
-		var angle := float(i) / float(particle_count) * TAU
-		var length := spread * (0.45 + float((i * 37) % 100) / 180.0)
-		var end := Vector2(cos(angle), sin(angle)) * length
-		draw_line(Vector2.ZERO, end, effect_color, 2.0)
-		draw_circle(end, 2.0, effect_color.lightened(0.2))
+	var t := _age / LIFETIME
+	if _age < 0.045:
+		draw_rect(Rect2(-11, -2, 22, 4), Color(1, 1, 0.94))
+		draw_rect(Rect2(-2, -11, 4, 22), Color(1, 1, 0.94))
+		draw_rect(Rect2(-5, -5, 10, 10), Color(1, 1, 0.94))
+	for spark: Dictionary in _sparks:
+		var fade := 1.0 - t / float(spark["life"])
+		if fade <= 0.0:
+			continue
+		# Quick launch, heavy drag, slight drop.
+		var at: Vector2 = spark["velocity"] * (1.0 - pow(1.0 - t, 3.0)) * 0.22 + Vector2(0, t * t * 22.0)
+		var width := maxf(1.0, roundf(float(spark["size"]) * fade))
+		draw_rect(Rect2(at.round(), Vector2(width, width)), effect_color.lightened(0.45 * fade))

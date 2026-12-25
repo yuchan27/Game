@@ -8,6 +8,16 @@ var color_secondary := Color8(54, 230, 238)
 var lifetime := 0.24
 var age := 0.0
 var swing_sign := 1.0
+var _light: PointLight2D
+
+static func edge_color(id: String) -> Color:
+	if id.contains("acid"):
+		return Color8(150, 245, 110)
+	if id.contains("heavy") or id.contains("explosive"):
+		return Color8(255, 188, 96)
+	if id.contains("blade") or id.contains("coil") or id.contains("spark"):
+		return Color8(140, 236, 246)
+	return Color8(238, 226, 198)
 
 func setup(new_effect_id: String, new_direction: Vector2, strength := 1.0, combo_sign := 1.0) -> void:
 	effect_id = new_effect_id
@@ -36,6 +46,9 @@ func setup(new_effect_id: String, new_direction: Vector2, strength := 1.0, combo
 		color_primary = Color8(255, 188, 72)
 		color_secondary = Color8(91, 226, 238)
 	scale = Vector2.ONE * clampf(strength, 0.7, 1.55)
+	if effect_id.begins_with("muzzle") or effect_id.begins_with("acid"):
+		_light = preload("res://scripts/systems/WorldLighting.gd").make_light(color_primary, 210.0, 0.6)
+		add_child(_light)
 	set_process(true)
 	queue_redraw()
 
@@ -44,6 +57,8 @@ func _process(delta: float) -> void:
 	if age >= lifetime:
 		queue_free()
 		return
+	if _light != null:
+		_light.energy = 0.6 * pow(1.0 - age / lifetime, 2.0)
 	queue_redraw()
 
 func _draw() -> void:
@@ -114,15 +129,20 @@ func _draw_slash(t: float, alpha: float) -> void:
 		var spark_pos := pivot + spark_dir * (radius + 4.0 + float(i * 3) * eased)
 		draw_rect(Rect2(spark_pos.round(), Vector2(3, 2)), Color(color_secondary.r, color_secondary.g, color_secondary.b, alpha * 0.85))
 
+# A blow into the ground: a flattened shock ring, a short crater flash and thrown grit.
 func _draw_slam(t: float, alpha: float) -> void:
-	var center := direction * 34.0 + Vector2(0, -4)
-	var radius := lerpf(18.0, 68.0, t)
-	draw_arc(center, radius, 0.0, TAU, 36, Color(color_primary.r, color_primary.g, color_primary.b, alpha * 0.9), 5.0)
-	draw_arc(center, radius * 0.68, 0.0, TAU, 28, Color(color_secondary.r, color_secondary.g, color_secondary.b, alpha * 0.75), 2.5)
-	for i in range(6):
-		var ang := direction.angle() + float(i - 2.5) * 0.45
-		var ray_dir := Vector2(cos(ang), sin(ang))
-		draw_line(center + ray_dir * 8.0, center + ray_dir * (radius + 8.0), Color(color_secondary.r, color_secondary.g, color_secondary.b, alpha * 0.7), 2.0)
+	var center := direction * 40.0 + Vector2(0, 34)
+	draw_set_transform(center, 0.0, Vector2(1.0, 0.58))
+	draw_circle(Vector2.ZERO, lerpf(20.0, 34.0, t), Color(0.10, 0.07, 0.05, alpha * 0.45))
+	draw_arc(Vector2.ZERO, lerpf(16.0, 72.0, sqrt(t)), 0.0, TAU, 40, Color(color_secondary, alpha * 0.85), lerpf(7.0, 1.5, t))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	for index in range(12):
+		var spread := float(index) / 12.0 * TAU + 0.4 * sin(index * 5.3)
+		var throw := Vector2(cos(spread), sin(spread) * 0.58) * lerpf(14.0, 40.0 + 22.0 * absf(sin(index * 2.7)), sqrt(t))
+		var lift := sin(t * PI) * (14.0 + 12.0 * absf(cos(index * 1.9)))
+		var grain := 2.0 + float(index % 3)
+		draw_rect(Rect2((center + throw - Vector2(0, lift)).round(), Vector2(grain, grain)), Color(0.55, 0.45, 0.33, alpha))
+
 
 func _draw_muzzle(t: float, alpha: float) -> void:
 	var start := Vector2.ZERO

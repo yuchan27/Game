@@ -38,7 +38,7 @@ func _ready() -> void:
 	GameState.current_scene_id = "village"
 	set_meta("story_ending", false)
 	set_meta("map_world_size", Vector2(MAP_TILES.x * TILE_SIZE, MAP_TILES.y * TILE_SIZE))
-	set_meta("map_scene_label", "廢土村莊")
+	set_meta("map_scene_label", "井畔村")
 	AudioManager.play_music("village")
 
 	var backdrop := BACKDROP_SCRIPT.new() as Node2D
@@ -61,6 +61,9 @@ func _ready() -> void:
 	_refresh_story_recovery()
 	_register_ground_contacts()
 	_spawn_player(_spawn_position())
+	var lighting: Node2D = preload("res://scripts/systems/WorldLighting.gd").new()
+	lighting.setup("village", player)
+	add_child(lighting)
 	add_child(HUD_SCENE.instantiate())
 	GameState.notify("%s。%s" % [GameState.get_village_water_summary(), GameState.get_journey_hint()])
 
@@ -90,21 +93,21 @@ func _add_projectile_pool(limit: int) -> void:
 	add_child(pool)
 
 func _add_stations() -> void:
-	_add_station("forge", "鍛造爐：廢鐵 x8 → 彈藥 x12", Vector2(1248, 370), Color8(102, 68, 45), "鍛造")
-	_add_station("craft", "合成台：二階近戰 / 前三階護甲", Vector2(680, 650), Color8(72, 92, 96), "合成")
-	_add_station("shop", "補給商：廢鐵 x4 → 彈藥 x8", Vector2(1810, 650), Color8(93, 75, 47), "商店")
-	_add_station("mod", "改裝站：二階遠程武器", Vector2(720, 1130), Color8(54, 77, 91), "改裝")
-	_add_station("recycle", "拆解機：核心 x1 → 材料", Vector2(1248, 1180), Color8(69, 88, 78), "拆解")
-	_add_station("save", "維修存檔點：修復與儲存", Vector2(1760, 1130), Color8(42, 92, 108), "存檔")
-	_add_station("to_guild", "前往冒險公會：接任務拿高階裝備", Vector2(2060, 900), Color8(90, 82, 120), "公會")
+	_add_station("forge", "熔爐：碎鐵 x8 換矢彈 x12", Vector2(1248, 370), Color8(102, 68, 45), "熔爐")
+	_add_station("craft", "鐵匠鋪：打造兵刃與護甲", Vector2(680, 650), Color8(72, 92, 96), "鐵匠鋪")
+	_add_station("shop", "阿洛的攤子：碎鐵 x4 換矢彈 x8", Vector2(1810, 650), Color8(93, 75, 47), "行商")
+	_add_station("mod", "改裝臺：製作弩與火銃", Vector2(720, 1130), Color8(54, 77, 91), "改裝")
+	_add_station("recycle", "熔解爐：穢核 x1 換材料", Vector2(1248, 1180), Color8(69, 88, 78), "熔解")
+	_add_station("save", "井畔：休息、裝瓶、存檔", Vector2(1760, 1130), Color8(42, 92, 108), "井畔")
+	_add_station("to_guild", "井約公會：接差事", Vector2(2060, 900), Color8(90, 82, 120), "公會")
 
 func _add_route_gates() -> void:
-	_add_route_gate("crystal_scar", "北門：紫晶裂隙", Vector2(1248, 170))
-	_add_route_gate("scrap_highway", "南門：廢鐵公路", Vector2(1248, 1560))
-	_add_route_gate("toxic_marsh", "西門：毒沼排水區", Vector2(230, 900))
-	_add_route_gate("old_factory", "東門：舊工廠外圍", Vector2(2260, 540))
-	_add_route_gate("underground_facility", "西北門：地底研究設施", Vector2(260, 510))
-	_add_route_gate("ruined_metropolis", "東南門：崩塌都心區", Vector2(2240, 1460))
+	_add_route_gate("crystal_scar", "北門：紫晶裂谷", Vector2(1248, 170))
+	_add_route_gate("scrap_highway", "南門：折旗古道", Vector2(1248, 1560))
+	_add_route_gate("toxic_marsh", "西門：沉鐘沼", Vector2(230, 900))
+	_add_route_gate("old_factory", "東門：不熄爐", Vector2(2260, 540))
+	_add_route_gate("underground_facility", "西北門：深閘", Vector2(260, 510))
+	_add_route_gate("ruined_metropolis", "東南門：白塔廢都", Vector2(2240, 1460))
 
 class StationFoundation extends Node2D:
 	var station_id: String
@@ -345,7 +348,7 @@ func _refresh_story_recovery() -> void:
 	set_meta("story_ending", restored)
 	feature.add_to_group("map_prop")
 	feature.set_meta("map_marker", "story")
-	var water_label := "淨水回流｜仍需配給" if restored else ("臨時供水｜仍需配給" if water_stage == 1 else "乾涸蓄水槽｜供水停擺")
+	var water_label := "水回來了" if restored else ("一線細流" if water_stage == 1 else "枯井")
 	feature.set_meta("map_label", water_label)
 	add_child(feature)
 	if bounds.has_area():
@@ -498,7 +501,7 @@ func _on_station_interacted(id: String) -> void:
 		"save":
 			GameState.heal_full()
 			SaveManager.save_game(true)
-			GameState.notify("維修完成。可在工坊 [C] 裝載戰術晶片與強化裝備。")
+			GameState.notify("在井畔歇過了。瓶子裝滿，進度已存。")
 		"to_guild":
 			SceneRouter.change_to("guild", "from_village")
 
