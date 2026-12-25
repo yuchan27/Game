@@ -12,7 +12,7 @@ import numpy as np
 from mathutils import Matrix
 from skimage.measure import marching_cubes
 
-PITCH = math.radians(35.0)
+PITCH = math.radians(float(os.environ.get("ENEMY_PITCH", 35.0)))     # villagers are seen from lower down
 SP, CP = math.sin(PITCH), math.cos(PITCH)
 CAM_R = np.array([1.0, 0, 0]); CAM_U = np.array([0, SP, CP]); CAM_F = np.array([0, CP, -SP])
 _l = -0.62 * CAM_R + 0.72 * CAM_U - 0.62 * CAM_F

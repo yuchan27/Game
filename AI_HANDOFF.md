@@ -66,6 +66,8 @@ ambient, lantern, object lights and cloud shadow.
   `--quest <id> --option <0|1>`. It proves completion, not walking or balance.
 - Villagers and well workers: `assets/sprites/npcs/motion_v3/` (16 facings; `idle`/`talk`, workers
   `idle`/`move`/`fear`) drawn by `VillagerBody.gd`. Portraits are 192x192 and shown at whole or half size.
+  They are drawn by `source/villagers/crisp.py` at a 20 degree camera with small heads and muted, hard light:
+  the user preferred the first village sprites, so keep that look.
 - Blender sources: [docs/art-direction/motion_v3](docs/art-direction/motion_v3). They run on this computer with
   Python 3.11 and `pip install "bpy==4.5.*"`; `source/landmarks/iron_beast.py` reproduces its picture exactly.
 
